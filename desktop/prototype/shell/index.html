@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoirOS</title>
+<style>
+/* Token visual V2 Rancang, dipakai apa adanya dari spek.
+   Blur hanya di dock dan panel overlay: dua lapisan melayang di atas
+   wallpaper, itu hierarkinya. Profil Hemat mematikannya total. */
+:root{
+  --latar:#07080c; --bar:#0b0c11; --jendela:#101218;
+  --naik:#161923; --naik2:#1c202c;
+  --teks:#f4f5f7; --teks2:#a7adbb; --redup:#7c8496;
+  --biru:#5b8cff; --ungu:#8b6cf0; --hijau:#3ecf7a; --merah:#ff6b5e;
+  --garis:rgba(255,255,255,.09); --garis2:rgba(255,255,255,.13);
+  --radius:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--latar);color:var(--teks);overflow:hidden;
+  font:14px/1.45 system-ui,"Adwaita Sans","Cantarell","Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--biru);outline-offset:2px;border-radius:6px}
+.contoh{
+  font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--redup);border:1px solid var(--garis2);border-radius:99px;
+  padding:1px 7px;vertical-align:2px;white-space:nowrap}
+
+/* Wallpaper gerhana Noir: lingkaran hitam, rim cahaya tipis di kanan
+   atas, bintang titik. Motif identitas, bukan gradasi generik. */
+#wallpaper{position:fixed;inset:0;transition:opacity .3s ease}
+#wallpaper svg{width:100%;height:100%;display:block}
+
+/* Top bar */
+#topbar{
+  position:fixed;top:0;left:0;right:0;height:42px;z-index:40;
+  display:flex;align-items:center;gap:16px;padding:0 14px;
+  background:var(--bar);border-bottom:1px solid var(--garis);
+}
+.logo{font-weight:700;font-size:15px;letter-spacing:.01em}
+.logo b{color:var(--ungu);font-weight:700}
+#jam-tengah{
+  position:absolute;left:50%;transform:translateX(-50%);
+  color:var(--teks2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#status-kanan{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--teks2);font-size:13px}
+#status-kanan .titik{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+#btn-keluar{
+  color:var(--teks2);border:1px solid var(--garis2);border-radius:8px;
+  padding:4px 12px;font-size:13px}
+#btn-keluar:hover{color:var(--teks);border-color:var(--merah)}
+
+/* Jendela Ruang Noir */
+#jendela{
+  position:fixed;left:50%;top:calc(50% - 18px);transform:translate(-50%,-50%);
+  width:min(1060px,calc(100vw - 48px));max-height:calc(100vh - 150px);
+  background:var(--jendela);border:1px solid var(--garis2);border-radius:18px;
+  box-shadow:0 32px 80px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column}
+.judul-jendela{
+  display:flex;align-items:center;gap:10px;padding:13px 18px;
+  border-bottom:1px solid var(--garis)}
+.judul-jendela h1{font-size:15px;font-weight:650}
+.judul-jendela .sub{color:var(--redup);font-size:12.5px}
+.isi-jendela{display:grid;grid-template-columns:1fr 300px;min-height:0}
+.kolom-agent{padding:16px 18px;overflow:auto}
+.kolom-samping{border-left:1px solid var(--garis);padding:16px 18px;overflow:auto;background:rgba(255,255,255,.015)}
+h2.label{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--redup);margin-bottom:10px}
+.grid-agent{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kartu-agent{
+  text-align:left;background:var(--naik);border:1px solid var(--garis);
+  border-radius:var(--radius);padding:13px 14px;width:100%}
+.kartu-agent:hover{background:var(--naik2)}
+.kartu-agent .nama{display:flex;align-items:center;gap:8px;font-weight:650;font-size:14px}
+.kartu-agent .peran{color:var(--teks2);font-size:12.5px;margin-top:3px}
+.kartu-agent .keadaan{color:var(--redup);font-size:12px;margin-top:9px}
+.titik-agent{width:9px;height:9px;border-radius:50%;flex:none}
+.daftar{list-style:none;display:flex;flex-direction:column;gap:9px}
+.daftar li{background:var(--naik);border:1px solid var(--garis);border-radius:11px;padding:10px 12px}
+.daftar .utama{font-weight:600;font-size:13.5px}
+.daftar .rincian{color:var(--teks2);font-size:12.5px;margin-top:2px}
+.bagian-samping{margin-bottom:20px}
+.bagian-samping:last-child{margin-bottom:0}
+
+/* Dock bawah tengah melayang */
+#dock{
+  position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:40;
+  display:flex;gap:6px;padding:8px;border-radius:20px;
+  background:rgba(16,18,24,.72);border:1px solid var(--garis2);
+  backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
+  box-shadow:0 18px 44px rgba(0,0,0,.5)}
+.dock-item{
+  position:relative;width:52px;height:52px;border-radius:14px;
+  display:flex;align-items:center;justify-content:center;color:var(--teks2)}
+.dock-item:hover{background:var(--naik2);color:var(--teks)}
+.dock-item svg{width:24px;height:24px}
+.dock-item .indikator{
+  position:absolute;bottom:4px;left:50%;transform:translateX(-50%);
+  width:5px;height:5px;border-radius:50%;background:var(--biru);opacity:0}
+.dock-item.aktif{color:var(--teks);background:var(--naik)}
+.dock-item.aktif .indikator{opacity:1}
+.dock-item::after{
+  content:attr(data-tooltip);position:absolute;bottom:calc(100% + 12px);left:50%;
+  transform:translateX(-50%);background:var(--naik2);color:var(--teks);
+  border:1px solid var(--garis2);border-radius:8px;padding:4px 10px;font-size:12px;
+  white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s ease}
+.dock-item:hover::after,.dock-item:focus-visible::after{opacity:1}
+.dock-pisah{width:1px;background:var(--garis2);margin:8px 3px}
+
+/* Overlay bersama: launcher, control center, panel Noir, hemat */
+.overlay{
+  position:fixed;inset:0;z-index:50;display:none;
+  background:rgba(4,5,8,.45)}
+.overlay.buka{display:block}
+.panel{
+  background:rgba(16,18,24,.88);border:1px solid var(--garis2);
+  backdrop-filter:blur(22px) saturate(1.2);-webkit-backdrop-filter:blur(22px) saturate(1.2);
+  box-shadow:0 28px 70px rgba(0,0,0,.6);
+  animation:masuk .16s ease-out}
+@keyframes masuk{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.panel-kanan{
+  position:absolute;top:54px;right:14px;width:min(380px,calc(100vw - 28px));
+  max-height:calc(100vh - 140px);overflow:auto;border-radius:18px;padding:18px}
+.panel-kepala{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.panel-kepala h2{font-size:16px;font-weight:650}
+.panel-kepala .tutup{margin-left:auto;color:var(--redup);width:30px;height:30px;border-radius:8px;font-size:16px}
+.panel-kepala .tutup:hover{color:var(--teks);background:var(--naik2)}
+
+/* Launcher */
+#launcher-panel{
+  position:absolute;left:50%;top:12vh;transform:translateX(-50%);
+  width:min(640px,calc(100vw - 32px));border-radius:18px;overflow:hidden}
+#launcher-panel{animation:masuk-tengah .16s ease-out}
+@keyframes masuk-tengah{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+#launcher-input{
+  width:100%;background:transparent;border:0;color:var(--teks);
+  font-size:19px;padding:18px 20px;outline:none}
+#launcher-input::placeholder{color:var(--redup)}
+#launcher-hasil{max-height:46vh;overflow:auto;border-top:1px solid var(--garis);padding:8px}
+.grup-label{font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--redup);padding:9px 12px 5px}
+.hasil{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  padding:10px 12px;border-radius:11px;color:var(--teks)}
+.hasil .glyph{width:34px;height:34px;border-radius:9px;background:var(--naik2);
+  display:flex;align-items:center;justify-content:center;flex:none;color:var(--teks2)}
+.hasil .glyph svg{width:18px;height:18px}
+.hasil .judul{font-weight:600}
+.hasil .rincian{color:var(--redup);font-size:12.5px}
+.hasil.noir .judul{color:var(--ungu)}
+.hasil.noir .glyph{color:var(--ungu)}
+.hasil.pilih{background:var(--naik2)}
+.hasil.pilih .rincian{color:var(--teks2)}
+.kosong{padding:22px;text-align:center;color:var(--redup)}
+.kaki-launcher{
+  display:flex;gap:16px;padding:10px 16px;border-top:1px solid var(--garis);
+  color:var(--redup);font-size:12px}
+kbd{
+  font:11px system-ui;background:var(--naik2);border:1px solid var(--garis2);
+  border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--teks2)}
+
+/* Control Center dan baris kontrol */
+.baris-kontrol{
+  display:flex;align-items:center;gap:12px;padding:11px 0;
+  border-bottom:1px solid var(--garis)}
+.baris-kontrol:last-child{border-bottom:0}
+.baris-kontrol .teks{flex:1;min-width:0}
+.baris-kontrol .nama{font-weight:600}
+.baris-kontrol .rincian{color:var(--redup);font-size:12.5px}
+.saklar{
+  width:46px;height:27px;border-radius:99px;background:var(--naik2);
+  border:1px solid var(--garis2);position:relative;flex:none;transition:background .15s ease}
+.saklar::after{
+  content:"";position:absolute;top:2px;left:2px;width:21px;height:21px;
+  border-radius:50%;background:var(--teks2);transition:transform .15s ease,background .15s ease}
+.saklar[aria-checked="true"]{background:var(--biru)}
+.saklar[aria-checked="true"]::after{transform:translateX(19px);background:#fff}
+input[type="range"]{width:150px;accent-color:var(--biru)}
+.pilihan-profil{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 4px}
+.profil{
+  border:1px solid var(--garis2);border-radius:12px;padding:11px 8px;
+  text-align:center;color:var(--teks2)}
+.profil .nama{font-weight:650;color:var(--teks);display:block}
+.profil .rincian{font-size:11.5px;color:var(--redup);display:block;margin-top:2px}
+.profil[aria-checked="true"]{border-color:var(--biru);background:rgba(91,140,255,.12)}
+.profil-perangkat{
+  background:var(--naik);border:1px solid var(--garis);border-radius:12px;
+  padding:12px 14px;margin-bottom:14px}
+.profil-perangkat .nama{font-weight:650}
+.profil-perangkat .rincian{color:var(--teks2);font-size:12.5px;margin-top:2px}
+
+/* Panel Noir */
+#panel-noir .panel-kepala h2{color:var(--ungu)}
+#capture-input{
+  width:100%;background:var(--naik);border:1px solid var(--garis2);
+  border-radius:12px;color:var(--teks);padding:12px 14px;font:inherit;resize:vertical}
+.btn-primer{
+  background:#fff;color:#0b0c11;font-weight:650;border-radius:10px;
+  padding:9px 18px;margin-top:10px}
+.btn-primer:hover{background:#e8eaf0}
+.btn-sekunder{
+  border:1px solid var(--garis2);border-radius:10px;padding:8px 16px;color:var(--teks)}
+.btn-sekunder:hover{background:var(--naik2)}
+#daftar-capture{list-style:none;margin-top:12px;display:flex;flex-direction:column;gap:8px}
+#daftar-capture li{
+  display:flex;gap:10px;align-items:flex-start;background:var(--naik);
+  border:1px solid var(--garis);border-radius:11px;padding:10px 12px}
+#daftar-capture .isi{flex:1;overflow-wrap:anywhere}
+#daftar-capture .waktu{color:var(--redup);font-size:11.5px;display:block;margin-top:2px}
+#daftar-capture .hapus{color:var(--redup);padding:2px 6px;border-radius:6px}
+#daftar-capture .hapus:hover{color:var(--merah)}
+
+/* Hemat Baterai */
+#hemat-panel{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(520px,calc(100vw - 32px));border-radius:18px;padding:22px;
+  animation:masuk-tengah2 .16s ease-out}
+@keyframes masuk-tengah2{from{opacity:0;transform:translate(-50%,calc(-50% + 8px))}to{opacity:1;transform:translate(-50%,-50%)}}
+.baterai-besar{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.efek-hemat{list-style:none;margin:14px 0;display:flex;flex-direction:column;gap:7px;color:var(--teks2)}
+.efek-hemat li{display:flex;gap:9px;align-items:baseline}
+.efek-hemat .tanda{color:var(--hijau);font-weight:700}
+.aksi-hemat{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+
+/* Toast keterangan, semua aksi yang belum tersambung mendarat di sini */
+#toast{
+  position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(8px);
+  z-index:60;background:var(--naik2);border:1px solid var(--garis2);color:var(--teks);
+  border-radius:12px;padding:11px 18px;max-width:min(560px,calc(100vw - 32px));
+  opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;
+  box-shadow:0 16px 40px rgba(0,0,0,.5)}
+#toast.tampil{opacity:1;transform:translateX(-50%)}
+
+/* Profil Hemat: blur mati, animasi berhenti, panel pekat,
+   wallpaper meredup. Ini perilaku asli, bukan label. */
+body.hemat #wallpaper{opacity:.32}
+body.hemat .panel,body.hemat #dock{
+  backdrop-filter:none;-webkit-backdrop-filter:none;background:#101218}
+body.hemat *,body.hemat *::before,body.hemat *::after{
+  animation:none !important;transition:none !important}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}
+@media (max-width:760px){
+  .isi-jendela{grid-template-columns:1fr}
+  .kolom-samping{border-left:0;border-top:1px solid var(--garis)}
+  .grid-agent{grid-template-columns:repeat(2,1fr)}
+  #jam-tengah{display:none}
+}
+</style>
+</head>
+<body>
+<div id="wallpaper" aria-hidden="true">
+  <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+    <rect width="1600" height="900" fill="#07080c"/>
+    <g fill="#a7adbb">
+      <circle cx="180" cy="140" r="1.4" opacity=".7"/><circle cx="420" cy="90" r="1" opacity=".5"/>
+      <circle cx="700" cy="180" r="1.2" opacity=".6"/><circle cx="1150" cy="110" r="1.4" opacity=".7"/>
+      <circle cx="1420" cy="220" r="1" opacity=".5"/><circle cx="250" cy="640" r="1.1" opacity=".45"/>
+      <circle cx="1350" cy="700" r="1.3" opacity=".55"/><circle cx="90" cy="420" r="1" opacity=".4"/>
+      <circle cx="1520" cy="480" r="1.2" opacity=".5"/><circle cx="560" cy="780" r="1" opacity=".4"/>
+      <circle cx="980" cy="820" r="1.2" opacity=".45"/><circle cx="1240" cy="340" r="1" opacity=".4"/>
+    </g>
+    <!-- Gerhana Noir: cakram hitam, rim cahaya ungu tipis di sisi kanan atas -->
+    <circle cx="1180" cy="330" r="215" fill="none" stroke="#8b6cf0" stroke-width="26" opacity=".14"/>
+    <circle cx="1180" cy="330" r="205" fill="#05060a"/>
+    <path d="M 1026 176 A 205 205 0 0 1 1385 330" fill="none" stroke="#c9b8ff" stroke-width="3" opacity=".85"/>
+    <path d="M 1060 150 A 215 215 0 0 1 1395 330" fill="none" stroke="#8b6cf0" stroke-width="10" opacity=".35"/>
+  </svg>
+</div>
+
+<header id="topbar">
+  <div class="logo">Noir<b>OS</b></div>
+  <div id="jam-tengah" aria-label="Tanggal dan jam"></div>
+  <div id="status-kanan">
+    <span id="status-wifi">Wi-Fi <span class="contoh">contoh</span></span>
+    <span id="status-baterai">Baterai <span class="contoh">contoh</span></span>
+    <span id="status-profil">Seimbang</span>
+    <span id="status-noir"><span class="titik" style="background:var(--redup)"></span>Noir belum tersambung</span>
+    <button id="btn-keluar" type="button">Keluar</button>
+  </div>
+</header>
+
+<main id="jendela" aria-label="Jendela Ruang Noir">
+  <div class="judul-jendela">
+    <h1>Ruang Noir</h1>
+    <span class="sub">Enam agent, satu ruangan</span>
+    <span class="contoh">data contoh</span>
+  </div>
+  <div class="isi-jendela">
+    <section class="kolom-agent" aria-label="Agent tim">
+      <h2 class="label">Agent</h2>
+      <div class="grid-agent" id="grid-agent"></div>
+    </section>
+    <aside class="kolom-samping">
+      <div class="bagian-samping">
+        <h2 class="label">Keputusan menunggu <span class="contoh">contoh</span></h2>
+        <ul class="daftar">
+          <li><div class="utama">Prototype NoirOS Tahap A</div>
+              <div class="rincian">Menunggu hasil ukur di N100</div></li>
+          <li><div class="utama">Warna identitas tim</div>
+              <div class="rincian">Oranye dan salmon dipertahankan atau dipetakan ulang</div></li>
+        </ul>
+      </div>
+      <div class="bagian-samping">
+        <h2 class="label">Fokus hari ini <span class="contoh">contoh</span></h2>
+        <ul class="daftar">
+          <li><div class="utama">Shell terasa Noir, ringan terukur</div>
+              <div class="rincian">RAM, CPU idle, waktu buka launcher</div></li>
+        </ul>
+      </div>
+      <div class="bagian-samping">
+        <h2 class="label">Perangkat</h2>
+        <ul class="daftar">
+          <li><div class="utama">Laptop Intel N100</div>
+              <div class="rincian">4 thread, RAM 7,5 GiB, Fedora</div></li>
+          <li><div class="utama">NoirOS HP</div>
+              <div class="rincian">Belum tersambung <span class="contoh">contoh</span></div></li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<nav id="dock" aria-label="Dock"></nav>
+
+<div class="overlay" id="overlay-launcher" role="dialog" aria-modal="true" aria-label="Launcher">
+  <div class="panel" id="launcher-panel">
+    <input id="launcher-input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="Cari aplikasi, file, aksi, atau perintah ke Noir"
+           aria-label="Cari aplikasi, file, aksi, atau perintah ke Noir">
+    <div id="launcher-hasil" role="listbox" aria-label="Hasil pencarian"></div>
+    <div class="kaki-launcher">
+      <span><kbd>↑</kbd><kbd>↓</kbd> pilih</span>
+      <span><kbd>Enter</kbd> jalankan</span>
+      <span><kbd>Esc</kbd> tutup</span>
+      <span id="launcher-ukur" style="margin-left:auto"></span>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-control" role="dialog" aria-modal="true" aria-label="Control Center">
+  <div class="panel panel-kanan">
+    <div class="panel-kepala"><h2>Control Center</h2>
+      <button class="tutup" type="button" data-tutup aria-label="Tutup Control Center">✕</button></div>
+    <div class="profil-perangkat">
+      <div class="nama">Laptop Intel N100</div>
+      <div class="rincian">4 thread, RAM 7,5 GiB, Fedora di eMMC. Profil target dari spek.</div>
+    </div>
+    <div class="baris-kontrol">
+      <div class="teks"><div class="nama">Wi-Fi</div>
+        <div class="rincian" id="cc-wifi-rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+      <button class="saklar" type="button" role="switch" aria-checked="true" aria-label="Wi-Fi contoh" data-saklar="Wi-Fi"></button>
+    </div>
+    <div class="baris-kontrol">
+      <div class="teks"><div class="nama">Bluetooth</div>
+        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+      <button class="saklar" type="button" role="switch" aria-checked="false" aria-label="Bluetooth contoh" data-saklar="Bluetooth"></button>
+    </div>
+    <div class="baris-kontrol">
+      <div class="teks"><div class="nama">Mode Fokus</div>
+        <div class="rincian">Meredam notifikasi di dalam shell</div></div>
+      <button class="saklar" type="button" role="switch" aria-checked="false" aria-label="Mode Fokus" id="saklar-fokus"></button>
+    </div>
+    <div class="baris-kontrol">
+      <div class="teks"><label class="nama" for="slider-brightness">Brightness</label>
+        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+      <input type="range" id="slider-brightness" min="10" max="100" value="80">
+    </div>
+    <div class="baris-kontrol">
+      <div class="teks"><label class="nama" for="slider-volume">Volume</label>
+        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+      <input type="range" id="slider-volume" min="0" max="100" value="50">
+    </div>
+    <div style="margin-top:16px">
+      <h2 class="label">Profil daya</h2>
+      <div class="pilihan-profil" role="radiogroup" aria-label="Profil daya" data-profil-grup></div>
+      <p class="rincian" style="color:var(--redup);font-size:12.5px">
+        Profil berlaku penuh di dalam shell. Hemat mematikan blur dan animasi
+        serta meredupkan wallpaper.</p>
+    </div>
+    <div style="margin-top:16px">
+      <h2 class="label">Ukuran shell ini</h2>
+      <div class="rincian" id="cc-ukur" style="color:var(--teks2);font-size:12.5px">
+        Buka launcher untuk mengukur waktu bukanya. RAM dan CPU diukur
+        dengan ukur.sh di laptop target.</div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-noir" role="dialog" aria-modal="true" aria-label="Panel Noir">
+  <div class="panel panel-kanan" id="panel-noir">
+    <div class="panel-kepala"><h2>Noir</h2>
+      <span class="contoh">belum tersambung</span>
+      <button class="tutup" type="button" data-tutup aria-label="Tutup panel Noir">✕</button></div>
+    <label class="label" for="capture-input" style="display:block">Quick capture</label>
+    <textarea id="capture-input" rows="3"
+      placeholder="Tulis catatan, tersimpan lokal di perangkat ini"></textarea>
+    <button class="btn-primer" type="button" id="btn-capture">Simpan lokal</button>
+    <ul id="daftar-capture" aria-label="Catatan tersimpan"></ul>
+    <div style="margin-top:20px">
+      <h2 class="label">Dari HP <span class="contoh">contoh</span></h2>
+      <ul class="daftar">
+        <li><div class="utama">Clipboard HP</div>
+            <div class="rincian">Belum tersambung ke NoirOS HP</div></li>
+        <li><div class="utama">Notifikasi HP</div>
+            <div class="rincian">Belum tersambung ke NoirOS HP</div></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-hemat" role="dialog" aria-modal="true" aria-label="Hemat Baterai">
+  <div class="panel" id="hemat-panel">
+    <div class="panel-kepala"><h2>Hemat Baterai</h2>
+      <button class="tutup" type="button" data-tutup aria-label="Tutup Hemat Baterai">✕</button></div>
+    <div class="baterai-besar" id="hemat-persen">--%</div>
+    <div id="hemat-status" style="color:var(--teks2)">Membaca baterai perangkat</div>
+    <div style="margin-top:18px">
+      <h2 class="label">Profil daya</h2>
+      <div class="pilihan-profil" role="radiogroup" aria-label="Profil daya" data-profil-grup></div>
+    </div>
+    <ul class="efek-hemat">
+      <li><span class="tanda">✓</span> Blur permukaan mati, panel pekat</li>
+      <li><span class="tanda">✓</span> Animasi berhenti</li>
+      <li><span class="tanda">✓</span> Wallpaper meredup</li>
+      <li><span class="tanda">✓</span> Panel agent latar suspend <span class="contoh">tahap B</span></li>
+    </ul>
+    <p style="color:var(--redup);font-size:12.5px">
+      Turun otomatis saat baterai rendah dan pulih saat charger adalah
+      perilaku Tahap B. Di prototype profil dipilih manual dan berlaku
+      penuh di dalam shell.</p>
+    <div class="aksi-hemat">
+      <button class="btn-primer" type="button" id="btn-tetap-hemat" style="margin-top:0">Tetap Hemat</button>
+      <button class="btn-sekunder" type="button" id="btn-paksa-performa">Paksa Performa</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const TOKEN = "__NOIR_TOKEN__";
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+
+/* Glyph SVG garis, relevan per fungsi, bukan set ikon generik. */
+const GLYPH = {
+  launcher:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>',
+  ruang:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/><path d="M16.5 6.5a7.5 7.5 0 0 1 2 5.5" stroke-linecap="round"/></svg>',
+  control:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2.2"/><circle cx="9" cy="16" r="2.2"/></svg>',
+  noir:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M19 14.5A8 8 0 1 1 9.5 5a6.5 6.5 0 0 0 9.5 9.5Z"/></svg>',
+  hemat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="15" height="8" rx="2.5"/><path d="M21 11v2" stroke-linecap="round"/><rect x="5.5" y="10.5" width="6" height="3" rx="1" fill="currentColor" stroke="none"/></svg>',
+  terminal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m7 10 3 2-3 2M12.5 15H17"/></svg>',
+  file:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+  browser:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5Z"/></svg>',
+  kode:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-4.5 5L8 17M16 7l4.5 5L16 17"/></svg>',
+  aksi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M13 3 5 13.5h5L9.5 21 19 10h-5.5Z" stroke-linejoin="round"/></svg>',
+};
+
+/* Warna titik agent adalah identitas tim apa adanya, termasuk oranye
+   Rancang dan salmon Gaet. Pemetaan ulang menunggu keputusan Sofyan. */
+const AGENT = [
+  {nama:"Noir",   peran:"Koordinasi umum",     warna:"#f4f5f7", keadaan:"Menunggu sambungan hub"},
+  {nama:"Rakit",  peran:"Ngoding",             warna:"#5b8cff", keadaan:"Prototype shell Tahap A"},
+  {nama:"Rancang",peran:"Design dan QC visual",warna:"#ff9f43", keadaan:"Referensi V2 dikunci"},
+  {nama:"Kulik",  peran:"Riset",               warna:"#8b6cf0", keadaan:"Siaga"},
+  {nama:"Gaet",   peran:"Marketing dan pasar", warna:"#ff8a7a", keadaan:"Siaga"},
+  {nama:"Sebar",  peran:"Sosmed",              warna:"#3ecf7a", keadaan:"Siaga"},
+];
+$("#grid-agent").innerHTML = AGENT.map(a => `
+  <button class="kartu-agent" type="button" data-agent="${a.nama}">
+    <span class="nama"><span class="titik-agent" style="background:${a.warna}"></span>${a.nama}</span>
+    <span class="peran" style="display:block">${a.peran}</span>
+    <span class="keadaan" style="display:block">${a.keadaan} <span class="contoh">contoh</span></span>
+  </button>`).join("");
+$$("[data-agent]").forEach(b => b.addEventListener("click", () =>
+  toast(`Panel ${b.dataset.agent} belum tersambung ke hub Ruang Noir. Data di kartu ini contoh.`)));
+
+let toastTimer;
+function toast(pesan){
+  const el = $("#toast");
+  el.textContent = pesan;
+  el.classList.add("tampil");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("tampil"), 4200);
+}
+
+/* Jam dan tanggal asli dari perangkat */
+function perbaruiJam(){
+  const kini = new Date();
+  const tanggal = kini.toLocaleDateString("id-ID",
+    {weekday:"long", day:"numeric", month:"long", year:"numeric"});
+  const jam = kini.toLocaleTimeString("id-ID", {hour:"2-digit", minute:"2-digit"});
+  $("#jam-tengah").textContent = `${tanggal} · ${jam}`;
+}
+perbaruiJam(); setInterval(perbaruiJam, 15000);
+
+/* Status perangkat asli dari server lokal, null berarti label contoh */
+let statusPerangkat = null;
+async function muatStatus(){
+  try{
+    const r = await fetch("/status");
+    statusPerangkat = await r.json();
+  }catch{ statusPerangkat = null; }
+  const b = statusPerangkat?.baterai, w = statusPerangkat?.wifi;
+  $("#status-baterai").innerHTML = b
+    ? `Baterai ${b.persen}%` : `Baterai <span class="contoh">contoh</span>`;
+  $("#status-wifi").innerHTML = w?.ssid
+    ? `Wi-Fi ${w.ssid}` : `Wi-Fi <span class="contoh">contoh</span>`;
+  if (w?.ssid) $("#cc-wifi-rincian").textContent = `Tersambung ke ${w.ssid}, sinyal ${w.sinyal ?? "?"}%`;
+  $("#hemat-persen").textContent = b ? `${b.persen}%` : "--%";
+  $("#hemat-status").innerHTML = b
+    ? `Status baterai perangkat: ${b.status}`
+    : `Baterai tidak terbaca di mesin ini <span class="contoh">contoh</span>`;
+}
+muatStatus();
+
+async function bukaAplikasi(app, nama){
+  try{
+    const r = await fetch("/buka", {method:"POST",
+      headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+      body:JSON.stringify({app})});
+    const hasil = await r.json();
+    toast(hasil.ok ? `${nama} dibuka lewat ${hasil.perintah}.`
+                   : `${nama} ${hasil.alasan}.`);
+    return hasil.ok;
+  }catch{
+    toast(`${nama} belum tersambung, server lokal shell tidak menjawab.`);
+    return false;
+  }
+}
+
+/* Permukaan: satu overlay aktif, Esc menutup, klik latar menutup */
+const OVERLAY = {launcher:"#overlay-launcher", control:"#overlay-control",
+                 noir:"#overlay-noir", hemat:"#overlay-hemat"};
+let permukaanAktif = "desktop";
+function bukaPermukaan(nama){
+  tutupSemua();
+  permukaanAktif = nama;
+  if (OVERLAY[nama]) $(OVERLAY[nama]).classList.add("buka");
+  $$(".dock-item").forEach(d =>
+    d.classList.toggle("aktif", d.dataset.permukaan === nama));
+  if (nama === "launcher"){
+    const t0 = performance.now();
+    const input = $("#launcher-input");
+    input.value = ""; renderLauncher("");
+    requestAnimationFrame(() => {
+      input.focus();
+      const ms = performance.now() - t0;
+      $("#launcher-ukur").textContent = `terbuka ${ms.toFixed(0)} ms`;
+      $("#cc-ukur").textContent =
+        `Launcher terakhir terbuka dalam ${ms.toFixed(0)} ms di mesin ini. ` +
+        `RAM dan CPU diukur dengan ukur.sh di laptop target.`;
+      fetch("/ukur", {method:"POST",
+        headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+        body:JSON.stringify({launcher_ms:Math.round(ms)})}).catch(()=>{});
+    });
+  }
+  if (nama === "noir") $("#capture-input").focus();
+}
+function tutupSemua(){
+  $$(".overlay").forEach(o => o.classList.remove("buka"));
+  permukaanAktif = "desktop";
+  $$(".dock-item").forEach(d =>
+    d.classList.toggle("aktif", d.dataset.permukaan === "desktop"));
+}
+$$(".overlay").forEach(o => o.addEventListener("mousedown", e => {
+  if (e.target === o) tutupSemua();
+}));
+$$("[data-tutup]").forEach(b => b.addEventListener("click", tutupSemua));
+
+/* Dock */
+const DOCK = [
+  {id:"launcher", nama:"Launcher", glyph:"launcher", permukaan:"launcher"},
+  {id:"ruang", nama:"Ruang Noir", glyph:"ruang", permukaan:"desktop"},
+  {id:"control", nama:"Control Center", glyph:"control", permukaan:"control"},
+  {id:"noir", nama:"Noir", glyph:"noir", permukaan:"noir"},
+  {id:"hemat", nama:"Hemat Baterai", glyph:"hemat", permukaan:"hemat"},
+  {pisah:true},
+  {id:"terminal", nama:"Terminal", glyph:"terminal", app:"terminal"},
+  {id:"file", nama:"File", glyph:"file", app:"file"},
+  {id:"browser", nama:"Browser", glyph:"browser", app:"browser"},
+  {id:"kode", nama:"Kode", glyph:"kode", app:"kode"},
+];
+$("#dock").innerHTML = DOCK.map(d => d.pisah
+  ? '<span class="dock-pisah" aria-hidden="true"></span>'
+  : `<button class="dock-item" type="button" data-tooltip="${d.nama}"
+       aria-label="${d.nama}" data-permukaan="${d.permukaan ?? ""}"
+       data-app="${d.app ?? ""}">${GLYPH[d.glyph]}<span class="indikator"></span></button>`
+).join("");
+$$(".dock-item").forEach(b => b.addEventListener("click", () => {
+  if (b.dataset.app) bukaAplikasi(b.dataset.app, b.dataset.tooltip);
+  else if (permukaanAktif === b.dataset.permukaan && b.dataset.permukaan !== "desktop") tutupSemua();
+  else bukaPermukaan(b.dataset.permukaan);
+}));
+$(".dock-item[data-permukaan=desktop]").classList.add("aktif");
+
+/* Profil daya: Hemat benar-benar mengubah shell lewat class di body */
+const PROFIL = [
+  {id:"hemat", nama:"Hemat", rincian:"Blur dan animasi mati"},
+  {id:"seimbang", nama:"Seimbang", rincian:"Harian"},
+  {id:"performa", nama:"Performa", rincian:"Efek penuh"},
+];
+let profilAktif = localStorage.getItem("noiros-profil") || "seimbang";
+$$("[data-profil-grup]").forEach(grup => {
+  grup.innerHTML = PROFIL.map(p => `
+    <button class="profil" type="button" role="radio" data-profil="${p.id}"
+      aria-checked="false"><span class="nama">${p.nama}</span>
+      <span class="rincian">${p.rincian}</span></button>`).join("");
+});
+function terapkanProfil(id, umumkan=true){
+  profilAktif = id;
+  localStorage.setItem("noiros-profil", id);
+  document.body.classList.toggle("hemat", id === "hemat");
+  $$("[data-profil]").forEach(b =>
+    b.setAttribute("aria-checked", String(b.dataset.profil === id)));
+  $("#status-profil").textContent = PROFIL.find(p => p.id === id).nama;
+  if (umumkan) toast(id === "hemat"
+    ? "Profil Hemat aktif: blur mati, animasi berhenti, wallpaper meredup."
+    : `Profil ${PROFIL.find(p => p.id === id).nama} aktif, efek shell kembali.`);
+}
+$$("[data-profil]").forEach(b =>
+  b.addEventListener("click", () => terapkanProfil(b.dataset.profil)));
+$("#btn-tetap-hemat").addEventListener("click", () => terapkanProfil("hemat"));
+$("#btn-paksa-performa").addEventListener("click", () => terapkanProfil("performa"));
+terapkanProfil(profilAktif, false);
+
+/* Saklar dan slider Control Center: contoh berlabel, state UI nyata */
+$$("[data-saklar]").forEach(s => s.addEventListener("click", () => {
+  const nyala = s.getAttribute("aria-checked") !== "true";
+  s.setAttribute("aria-checked", String(nyala));
+  toast(`${s.dataset.saklar} ${nyala ? "dinyalakan" : "dimatikan"} di tampilan contoh. Belum tersambung ke sistem.`);
+}));
+$("#saklar-fokus").addEventListener("click", e => {
+  const nyala = e.currentTarget.getAttribute("aria-checked") !== "true";
+  e.currentTarget.setAttribute("aria-checked", String(nyala));
+  toast(nyala ? "Mode Fokus aktif di dalam shell." : "Mode Fokus mati.");
+});
+for (const [id, nama] of [["#slider-brightness","Brightness"],["#slider-volume","Volume"]]){
+  $(id).addEventListener("change", e =>
+    toast(`${nama} ${e.target.value}% di tampilan contoh. Belum tersambung ke sistem.`));
+}
+
+/* Quick capture: simpan lokal, tampil, bisa dihapus */
+const KUNCI_CAPTURE = "noiros-capture";
+const bacaCapture = () => JSON.parse(localStorage.getItem(KUNCI_CAPTURE) || "[]");
+function renderCapture(){
+  const daftar = bacaCapture();
+  $("#daftar-capture").innerHTML = daftar.length ? daftar.map((c, i) => `
+    <li><span class="isi">${c.teks.replace(/[<>&"]/g, m =>
+      ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[m]))}
+      <span class="waktu">${new Date(c.waktu).toLocaleString("id-ID")} · tersimpan lokal</span></span>
+      <button class="hapus" type="button" data-hapus="${i}" aria-label="Hapus catatan">✕</button></li>`).join("")
+    : `<li><span class="isi" style="color:var(--redup)">Belum ada catatan tersimpan.</span></li>`;
+  $$("[data-hapus]").forEach(b => b.addEventListener("click", () => {
+    const d = bacaCapture(); d.splice(Number(b.dataset.hapus), 1);
+    localStorage.setItem(KUNCI_CAPTURE, JSON.stringify(d)); renderCapture();
+  }));
+}
+$("#btn-capture").addEventListener("click", () => {
+  const teks = $("#capture-input").value.trim();
+  if (!teks){ toast("Tulis dulu catatannya, baru simpan."); return; }
+  const d = bacaCapture(); d.unshift({teks, waktu:Date.now()});
+  localStorage.setItem(KUNCI_CAPTURE, JSON.stringify(d));
+  $("#capture-input").value = ""; renderCapture();
+  toast("Catatan tersimpan lokal. Sinkron ke Noir tahap berikutnya.");
+});
+renderCapture();
+
+/* Launcher: aplikasi, aksi, file contoh, perintah Noir */
+const ENTRI = [
+  {grup:"Aplikasi", judul:"Terminal", rincian:"Aplikasi Fedora asli", glyph:"terminal",
+   jalan:() => bukaAplikasi("terminal", "Terminal")},
+  {grup:"Aplikasi", judul:"File", rincian:"Folder Beranda, aplikasi asli", glyph:"file",
+   jalan:() => bukaAplikasi("file", "File")},
+  {grup:"Aplikasi", judul:"Browser", rincian:"Aplikasi Fedora asli", glyph:"browser",
+   jalan:() => bukaAplikasi("browser", "Browser")},
+  {grup:"Aplikasi", judul:"Kode", rincian:"Editor, aplikasi asli bila terpasang", glyph:"kode",
+   jalan:() => bukaAplikasi("kode", "Kode")},
+  {grup:"Aplikasi", judul:"Pengaturan", rincian:"Pengaturan Fedora asli", glyph:"control",
+   jalan:() => bukaAplikasi("pengaturan", "Pengaturan")},
+  {grup:"Aksi", judul:"Control Center", rincian:"Wi-Fi, fokus, profil daya", glyph:"control",
+   jalan:() => bukaPermukaan("control")},
+  {grup:"Aksi", judul:"Hemat Baterai", rincian:"Profil daya dan status baterai", glyph:"hemat",
+   jalan:() => bukaPermukaan("hemat")},
+  {grup:"Aksi", judul:"Profil Hemat", rincian:"Matikan blur dan animasi sekarang", glyph:"aksi",
+   jalan:() => { terapkanProfil("hemat"); tutupSemua(); }},
+  {grup:"Aksi", judul:"Profil Performa", rincian:"Efek shell penuh", glyph:"aksi",
+   jalan:() => { terapkanProfil("performa"); tutupSemua(); }},
+  {grup:"Aksi", judul:"Keluar dari shell", rincian:"Tutup NoirOS, Fedora kembali seperti semula", glyph:"aksi",
+   jalan:() => keluarShell()},
+  {grup:"File", judul:"catatan-proyek.md", rincian:"Contoh, indeks file belum tersambung", glyph:"file",
+   jalan:() => toast("Indeks file belum tersambung. Entri ini contoh.")},
+  {grup:"File", judul:"presentasi-tim.pdf", rincian:"Contoh, indeks file belum tersambung", glyph:"file",
+   jalan:() => toast("Indeks file belum tersambung. Entri ini contoh.")},
+];
+let hasilLauncher = [], pilihanLauncher = 0;
+function renderLauncher(kueri){
+  const q = kueri.trim().toLowerCase();
+  const cocok = ENTRI.filter(e =>
+    !q || e.judul.toLowerCase().includes(q) || e.grup.toLowerCase().includes(q));
+  hasilLauncher = [...cocok];
+  if (q) hasilLauncher.unshift({
+    grup:"Perintah Noir", judul:`Tanya Noir: ${kueri.trim()}`,
+    rincian:"Belum tersambung, tersimpan sebagai quick capture lokal",
+    glyph:"noir", noir:true,
+    jalan:() => {
+      bukaPermukaan("noir");
+      $("#capture-input").value = kueri.trim();
+      $("#capture-input").focus();
+    }});
+  pilihanLauncher = 0;
+  const wadah = $("#launcher-hasil");
+  if (!hasilLauncher.length){
+    wadah.innerHTML = `<div class="kosong">Tidak ada hasil untuk "${kueri.trim()}".</div>`;
+    return;
+  }
+  let grupTerakhir = "";
+  wadah.innerHTML = hasilLauncher.map((e, i) => {
+    const label = e.grup !== grupTerakhir
+      ? `<div class="grup-label">${e.grup}</div>` : "";
+    grupTerakhir = e.grup;
+    return `${label}<button class="hasil${e.noir ? " noir" : ""}${i === 0 ? " pilih" : ""}"
+      type="button" role="option" aria-selected="${i === 0}" data-hasil="${i}">
+      <span class="glyph">${GLYPH[e.glyph]}</span>
+      <span><span class="judul">${e.judul.replace(/[<>&"]/g, m =>
+        ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[m]))}</span>
+      <span class="rincian" style="display:block">${e.rincian}</span></span></button>`;
+  }).join("");
+  $$("[data-hasil]", wadah).forEach(b => b.addEventListener("click", () =>
+    jalankanLauncher(Number(b.dataset.hasil))));
+}
+function tandaiPilihan(){
+  $$("[data-hasil]").forEach((b, i) => {
+    b.classList.toggle("pilih", i === pilihanLauncher);
+    b.setAttribute("aria-selected", String(i === pilihanLauncher));
+    if (i === pilihanLauncher) b.scrollIntoView({block:"nearest"});
+  });
+}
+function jalankanLauncher(i){
+  const entri = hasilLauncher[i];
+  if (!entri) return;
+  if (entri.grup !== "Perintah Noir" && !["Control Center","Hemat Baterai"].includes(entri.judul))
+    tutupSemua();
+  entri.jalan();
+}
+$("#launcher-input").addEventListener("input", e => renderLauncher(e.target.value));
+$("#launcher-input").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown"){ e.preventDefault();
+    pilihanLauncher = Math.min(pilihanLauncher + 1, hasilLauncher.length - 1); tandaiPilihan(); }
+  else if (e.key === "ArrowUp"){ e.preventDefault();
+    pilihanLauncher = Math.max(pilihanLauncher - 1, 0); tandaiPilihan(); }
+  else if (e.key === "Enter"){ e.preventDefault(); jalankanLauncher(pilihanLauncher); }
+});
+
+/* Keluar bersih: server mematikan browser dan dirinya */
+async function keluarShell(){
+  toast("Menutup shell. Fedora kembali seperti semula.");
+  try{
+    await fetch("/keluar", {method:"POST",
+      headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN}, body:"{}"});
+  }catch{ /* server sudah mati, itu tujuannya */ }
+  setTimeout(() => window.close(), 350);
+}
+$("#btn-keluar").addEventListener("click", keluarShell);
+
+/* Pintasan di dalam shell */
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && permukaanAktif !== "desktop"){ tutupSemua(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){
+    e.preventDefault(); bukaPermukaan("launcher"); }
+  else if (e.altKey && e.key.toLowerCase() === "n"){
+    e.preventDefault(); bukaPermukaan("noir"); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "q"){
+    e.preventDefault(); keluarShell(); }
+});
+</script>
+</body>
+</html>
