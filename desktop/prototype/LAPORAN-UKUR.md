@@ -113,3 +113,15 @@ Chrome app mode, hub Ruang Noir tersambung dengan token khusus shell.
   Wi-Fi asli terbaca.
 - Belum teruji: autostart login permanen, turun Hemat baterai asli,
   angka Tauri.
+
+## Protokol ukur median, 23 Desember 2026 22.02-22.04 WIB
+
+Shell hidup, hub tersambung, idle 5 menit tanpa disentuh, ukur tiga
+kali selang 60 detik di N100.
+
+- Ukur 1: PSS 323,8 MB, CPU idle 0,60 persen.
+- Ukur 2: PSS 323,9 MB, CPU idle 0,00 persen.
+- Ukur 3: PSS 326,4 MB, CPU idle 0,20 persen.
+- Median PSS 323,9 MB, di bawah target 350. Lonjakan 454,1 MB sesi
+  sebelumnya adalah varians sesi dan waktu ukur. Margin median
+  26,1 MB, tetap pantau.
