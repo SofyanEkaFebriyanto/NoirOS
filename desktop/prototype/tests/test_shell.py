@@ -7,8 +7,10 @@ dock, dan mengambil screenshot lima permukaan. Mengukur RSS pohon
 proses Chromium halaman kosong lawan shell sebagai pembanding awal.
 """
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,8 +47,12 @@ def rss_browser():
 
 def main():
     SHOT.mkdir(exist_ok=True)
+    # Isolasi: tanpa token hub, data contoh yang diuji, bukan hub asli.
+    env = {**os.environ,
+           "NOIROS_HUB_ENV": str(Path(tempfile.mkdtemp()) / "tidak-ada.env"),
+           "NOIROS_CACHE": tempfile.mkdtemp()}
     server = subprocess.Popen(
-        [sys.executable, str(ROOT / "server.py")],
+        [sys.executable, str(ROOT / "server.py")], env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     url = None
     for baris in server.stdout:
@@ -173,6 +179,7 @@ def main():
         saklar = page.locator('[data-saklar="Bluetooth"]')
         sebelum = saklar.get_attribute("aria-checked")
         saklar.click()
+        page.wait_for_timeout(600)  # saklar menunggu jawaban kontrol sistem
         cek("Saklar contoh mengubah state",
             saklar.get_attribute("aria-checked") != sebelum)
         page.keyboard.press("Escape")

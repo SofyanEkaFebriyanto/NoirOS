@@ -287,7 +287,7 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
   <div class="judul-jendela">
     <h1>Ruang Noir</h1>
     <span class="sub">Enam agent, satu ruangan</span>
-    <span class="contoh">data contoh</span>
+    <span class="contoh" id="label-data-jendela">data contoh</span>
   </div>
   <div class="isi-jendela">
     <section class="kolom-agent" aria-label="Agent tim">
@@ -296,8 +296,8 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
     </section>
     <aside class="kolom-samping">
       <div class="bagian-samping">
-        <h2 class="label">Keputusan menunggu <span class="contoh">contoh</span></h2>
-        <ul class="daftar">
+        <h2 class="label">Keputusan menunggu <span class="contoh" id="label-keputusan">contoh</span></h2>
+        <ul class="daftar" id="daftar-keputusan">
           <li><div class="utama">Prototype NoirOS Tahap A</div>
               <div class="rincian">Menunggu hasil ukur di N100</div></li>
           <li><div class="utama">Warna identitas tim</div>
@@ -356,7 +356,7 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
     </div>
     <div class="baris-kontrol">
       <div class="teks"><div class="nama">Bluetooth</div>
-        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+        <div class="rincian" id="cc-bluetooth-rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
       <button class="saklar" type="button" role="switch" aria-checked="false" aria-label="Bluetooth contoh" data-saklar="Bluetooth"></button>
     </div>
     <div class="baris-kontrol">
@@ -366,19 +366,20 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
     </div>
     <div class="baris-kontrol">
       <div class="teks"><label class="nama" for="slider-brightness">Brightness</label>
-        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+        <div class="rincian" id="cc-brightness-rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
       <input type="range" id="slider-brightness" min="10" max="100" value="80">
     </div>
     <div class="baris-kontrol">
       <div class="teks"><label class="nama" for="slider-volume">Volume</label>
-        <div class="rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
+        <div class="rincian" id="cc-volume-rincian">Belum tersambung ke sistem <span class="contoh">contoh</span></div></div>
       <input type="range" id="slider-volume" min="0" max="100" value="50">
     </div>
     <div style="margin-top:16px">
       <h2 class="label">Profil daya</h2>
       <div class="pilihan-profil" role="radiogroup" aria-label="Profil daya" data-profil-grup></div>
       <p class="rincian" style="color:var(--redup);font-size:12.5px">
-        Profil berlaku penuh di dalam shell. Hemat mematikan blur dan animasi
+        Profil berlaku di dalam shell dan, bila power-profiles-daemon
+        terbaca, di sistem Fedora juga. Hemat mematikan blur dan animasi
         serta meredupkan wallpaper.</p>
     </div>
     <div style="margin-top:16px">
@@ -393,7 +394,7 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
 <div class="overlay" id="overlay-noir" role="dialog" aria-modal="true" aria-label="Panel Noir">
   <div class="panel panel-kanan" id="panel-noir">
     <div class="panel-kepala"><h2>Noir</h2>
-      <span class="contoh">belum tersambung</span>
+      <span class="contoh" id="label-panel-noir">belum tersambung</span>
       <button class="tutup" type="button" data-tutup aria-label="Tutup panel Noir">✕</button></div>
     <label class="label" for="capture-input" style="display:block">Quick capture</label>
     <textarea id="capture-input" rows="3"
@@ -426,12 +427,13 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
       <li><span class="tanda">✓</span> Blur permukaan mati, panel pekat</li>
       <li><span class="tanda">✓</span> Animasi berhenti</li>
       <li><span class="tanda">✓</span> Wallpaper meredup</li>
-      <li><span class="tanda">✓</span> Panel agent latar suspend <span class="contoh">tahap B</span></li>
+      <li><span class="tanda">✓</span> Profil sistem power-saver bila terbaca</li>
     </ul>
-    <p style="color:var(--redup);font-size:12.5px">
-      Turun otomatis saat baterai rendah dan pulih saat charger adalah
-      perilaku Tahap B. Di prototype profil dipilih manual dan berlaku
-      penuh di dalam shell.</p>
+    <p style="color:var(--redup);font-size:12.5px" id="hemat-otomatis">
+      Shell turun ke Hemat sendiri saat baterai 20 persen ke bawah dan
+      tidak mengisi, lalu kembali ke Seimbang saat charger masuk.
+      Pilihan manual di bawah menang atas otomatis sampai kondisi
+      baterai berubah lagi.</p>
     <div class="aksi-hemat">
       <button class="btn-primer" type="button" id="btn-tetap-hemat" style="margin-top:0">Tetap Hemat</button>
       <button class="btn-sekunder" type="button" id="btn-paksa-performa">Paksa Performa</button>
@@ -471,14 +473,62 @@ const AGENT = [
   {nama:"Gaet",   peran:"Marketing dan pasar", warna:"#ff8a7a", keadaan:"Siaga"},
   {nama:"Sebar",  peran:"Sosmed",              warna:"#3ecf7a", keadaan:"Siaga"},
 ];
-$("#grid-agent").innerHTML = AGENT.map(a => `
+let hubTersambung = false;
+const lolos = s => String(s).replace(/[<>&"]/g, m =>
+  ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[m]));
+function renderAgent(keadaanHub){
+  $("#grid-agent").innerHTML = AGENT.map(a => {
+    const asli = keadaanHub?.find(h => h.nama === a.nama);
+    return `
   <button class="kartu-agent" type="button" data-agent="${a.nama}">
     <span class="nama"><span class="titik-agent" style="background:${a.warna}"></span>${a.nama}</span>
     <span class="peran" style="display:block">${a.peran}</span>
-    <span class="keadaan" style="display:block">${a.keadaan} <span class="contoh">contoh</span></span>
-  </button>`).join("");
-$$("[data-agent]").forEach(b => b.addEventListener("click", () =>
-  toast(`Panel ${b.dataset.agent} belum tersambung ke hub Ruang Noir. Data di kartu ini contoh.`)));
+    <span class="keadaan" style="display:block">${asli
+      ? lolos(asli.keadaan)
+      : `${a.keadaan} <span class="contoh">contoh</span>`}</span>
+  </button>`;
+  }).join("");
+  $$("[data-agent]").forEach(b => b.addEventListener("click", () =>
+    toast(hubTersambung
+      ? `${b.dataset.agent} terbaca dari hub Ruang Noir. Panel percakapan agent belum dibangun di shell ini.`
+      : `Panel ${b.dataset.agent} belum tersambung ke hub Ruang Noir. Data di kartu ini contoh.`)));
+}
+renderAgent(null);
+
+/* Status hub asli lewat server lokal. Token hub ada di file lokal
+   pengguna dan tidak pernah sampai ke halaman ini. Tanpa token,
+   data contoh tetap berlabel contoh. */
+async function muatHub(){
+  let hub = null;
+  try{ hub = await (await fetch("/hub")).json(); }catch{ hub = null; }
+  hubTersambung = Boolean(hub?.tersambung);
+  const titik = $("#status-noir .titik");
+  if (hubTersambung){
+    renderAgent(hub.agent);
+    $("#label-data-jendela").outerHTML =
+      '<span class="contoh" id="label-data-jendela" style="color:var(--hijau)">hub tersambung</span>';
+    $("#label-panel-noir").textContent = "hub tersambung";
+    $("#status-noir").innerHTML =
+      '<span class="titik" style="background:var(--hijau)"></span>Noir tersambung';
+    const daftar = $("#daftar-keputusan");
+    if (hub.keputusan_menunggu?.length){
+      daftar.innerHTML = hub.keputusan_menunggu.map(d =>
+        `<li><div class="utama">${lolos(d.judul)}</div>
+         <div class="rincian">Keputusan terbuka di hub</div></li>`).join("");
+      $("#label-keputusan")?.remove();
+    }else{
+      daftar.innerHTML =
+        '<li><div class="utama">Tidak ada keputusan terbuka</div>' +
+        '<div class="rincian">Terbaca dari hub Ruang Noir</div></li>';
+      $("#label-keputusan")?.remove();
+    }
+    if (hub.izin_config_aman === false)
+      toast("Hub tersambung, tetapi izin ~/.config/noiros/hub.env bukan 600. Perbaiki izinnya.");
+  }else if (titik){
+    titik.style.background = "var(--redup)";
+  }
+}
+muatHub(); setInterval(muatHub, 60000);
 
 let toastTimer;
 function toast(pesan){
@@ -516,8 +566,34 @@ async function muatStatus(){
   $("#hemat-status").innerHTML = b
     ? `Status baterai perangkat: ${b.status}`
     : `Baterai tidak terbaca di mesin ini <span class="contoh">contoh</span>`;
+  const k = statusPerangkat?.kemampuan || {};
+  if (k.bluetooth) $("#cc-bluetooth-rincian").textContent = "Tersambung ke sistem lewat bluetoothctl";
+  if (k.brightness) $("#cc-brightness-rincian").textContent = "Tersambung ke sistem lewat brightnessctl";
+  if (k.volume) $("#cc-volume-rincian").textContent = "Tersambung ke sistem";
+  if (k.wifi && !w?.ssid) $("#cc-wifi-rincian").textContent = "Tersambung ke sistem lewat nmcli";
+  periksaBateraiOtomatis(b);
 }
-muatStatus();
+muatStatus(); setInterval(muatStatus, 30000);
+
+/* Turun Hemat otomatis dari baterai asli. Pilihan manual menang
+   sampai kondisi baterai berubah kelas (rendah lawan mengisi). */
+let kelasBateraiTerakhir = null, profilManual = false;
+function periksaBateraiOtomatis(b){
+  if (!b) return;
+  const mengisi = /charg/i.test(b.status) && !/discharg/i.test(b.status);
+  const kelas = mengisi ? "mengisi" : (b.persen <= 20 ? "rendah" : "normal");
+  if (kelas === kelasBateraiTerakhir) return;
+  const pertama = kelasBateraiTerakhir === null;
+  kelasBateraiTerakhir = kelas;
+  if (pertama && profilManual) return;
+  if (kelas === "rendah" && profilAktif !== "hemat"){
+    terapkanProfil("hemat", false);
+    toast(`Baterai ${b.persen} persen. Shell turun ke Hemat sendiri.`);
+  }else if (kelas === "mengisi" && profilAktif === "hemat" && !profilManual){
+    terapkanProfil("seimbang", false);
+    toast("Charger masuk. Shell kembali ke Seimbang.");
+  }
+}
 
 async function bukaAplikasi(app, nama){
   try{
@@ -612,37 +688,68 @@ $$("[data-profil-grup]").forEach(grup => {
       aria-checked="false"><span class="nama">${p.nama}</span>
       <span class="rincian">${p.rincian}</span></button>`).join("");
 });
-function terapkanProfil(id, umumkan=true){
+async function terapkanProfil(id, umumkan=true){
   profilAktif = id;
   localStorage.setItem("noiros-profil", id);
   document.body.classList.toggle("hemat", id === "hemat");
   $$("[data-profil]").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.profil === id)));
   $("#status-profil").textContent = PROFIL.find(p => p.id === id).nama;
-  if (umumkan) toast(id === "hemat"
-    ? "Profil Hemat aktif: blur mati, animasi berhenti, wallpaper meredup."
-    : `Profil ${PROFIL.find(p => p.id === id).nama} aktif, efek shell kembali.`);
+  /* Profil sistem lewat power-profiles-daemon, tanpa sudo. Hasilnya
+     dilaporkan jujur, shell tetap berubah walau sistem belum bisa. */
+  let sistem = null;
+  try{
+    sistem = await (await fetch("/profil", {method:"POST",
+      headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+      body:JSON.stringify({profil:id})})).json();
+  }catch{ sistem = null; }
+  if (!umumkan) return sistem;
+  const nama = PROFIL.find(p => p.id === id).nama;
+  if (sistem?.ok)
+    toast(`Profil ${nama} aktif di shell dan sistem (${sistem.profil_sistem}).`);
+  else
+    toast(`Profil ${nama} aktif di shell. Sistem: ${sistem?.alasan || "server lokal tidak menjawab"}.`);
+  return sistem;
 }
 $$("[data-profil]").forEach(b =>
-  b.addEventListener("click", () => terapkanProfil(b.dataset.profil)));
-$("#btn-tetap-hemat").addEventListener("click", () => terapkanProfil("hemat"));
-$("#btn-paksa-performa").addEventListener("click", () => terapkanProfil("performa"));
+  b.addEventListener("click", () => { profilManual = true; terapkanProfil(b.dataset.profil); }));
+$("#btn-tetap-hemat").addEventListener("click", () => { profilManual = true; terapkanProfil("hemat"); });
+$("#btn-paksa-performa").addEventListener("click", () => { profilManual = true; terapkanProfil("performa"); });
 terapkanProfil(profilAktif, false);
 
-/* Saklar dan slider Control Center: contoh berlabel, state UI nyata */
-$$("[data-saklar]").forEach(s => s.addEventListener("click", () => {
+/* Saklar dan slider Control Center: asli bila perintah sistem ada,
+   contoh berlabel bila tidak. Hasil dilaporkan apa adanya. */
+async function kirimKontrol(aksi, nilai){
+  try{
+    return await (await fetch("/kontrol", {method:"POST",
+      headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+      body:JSON.stringify({aksi, nilai})})).json();
+  }catch{ return null; }
+}
+$$("[data-saklar]").forEach(s => s.addEventListener("click", async () => {
   const nyala = s.getAttribute("aria-checked") !== "true";
-  s.setAttribute("aria-checked", String(nyala));
-  toast(`${s.dataset.saklar} ${nyala ? "dinyalakan" : "dimatikan"} di tampilan contoh. Belum tersambung ke sistem.`);
+  const hasil = await kirimKontrol(s.dataset.saklar.toLowerCase(), nyala);
+  if (hasil?.ok){
+    s.setAttribute("aria-checked", String(nyala));
+    toast(`${s.dataset.saklar} ${nyala ? "dinyalakan" : "dimatikan"} di sistem lewat ${hasil.perintah}.`);
+  }else{
+    s.setAttribute("aria-checked", String(nyala));
+    toast(`${s.dataset.saklar} ${nyala ? "dinyalakan" : "dimatikan"} di tampilan contoh. ${hasil?.alasan || "Server lokal tidak menjawab."}`);
+  }
 }));
 $("#saklar-fokus").addEventListener("click", e => {
   const nyala = e.currentTarget.getAttribute("aria-checked") !== "true";
   e.currentTarget.setAttribute("aria-checked", String(nyala));
   toast(nyala ? "Mode Fokus aktif di dalam shell." : "Mode Fokus mati.");
 });
-for (const [id, nama] of [["#slider-brightness","Brightness"],["#slider-volume","Volume"]]){
-  $(id).addEventListener("change", e =>
-    toast(`${nama} ${e.target.value}% di tampilan contoh. Belum tersambung ke sistem.`));
+for (const [id, nama, aksi] of [["#slider-brightness","Brightness","brightness"],
+                                ["#slider-volume","Volume","volume"]]){
+  $(id).addEventListener("change", async e => {
+    const hasil = await kirimKontrol(aksi, Number(e.target.value));
+    toast(hasil?.ok
+      ? `${nama} ${e.target.value}% di sistem lewat ${hasil.perintah}.`
+      : `${nama} ${e.target.value}% di tampilan contoh. ${hasil?.alasan || "Server lokal tidak menjawab."}`);
+  });
 }
 
 /* Quick capture: simpan lokal, tampil, bisa dihapus */
@@ -667,7 +774,7 @@ $("#btn-capture").addEventListener("click", () => {
   const d = bacaCapture(); d.unshift({teks, waktu:Date.now()});
   localStorage.setItem(KUNCI_CAPTURE, JSON.stringify(d));
   $("#capture-input").value = ""; renderCapture();
-  toast("Catatan tersimpan lokal. Sinkron ke Noir tahap berikutnya.");
+  toast("Catatan tersimpan lokal. Sinkron catatan ke hub belum dibangun.");
 });
 renderCapture();
 
@@ -688,9 +795,9 @@ const ENTRI = [
   {grup:"Aksi", judul:"Hemat Baterai", rincian:"Profil daya dan status baterai", glyph:"hemat",
    jalan:() => bukaPermukaan("hemat")},
   {grup:"Aksi", judul:"Profil Hemat", rincian:"Matikan blur dan animasi sekarang", glyph:"aksi",
-   jalan:() => { terapkanProfil("hemat"); tutupSemua(); }},
+   jalan:() => { profilManual = true; terapkanProfil("hemat"); tutupSemua(); }},
   {grup:"Aksi", judul:"Profil Performa", rincian:"Efek shell penuh", glyph:"aksi",
-   jalan:() => { terapkanProfil("performa"); tutupSemua(); }},
+   jalan:() => { profilManual = true; terapkanProfil("performa"); tutupSemua(); }},
   {grup:"Aksi", judul:"Keluar dari shell", rincian:"Tutup NoirOS, Fedora kembali seperti semula", glyph:"aksi",
    jalan:() => keluarShell()},
   {grup:"File", judul:"catatan-proyek.md", rincian:"Contoh, indeks file belum tersambung", glyph:"file",
@@ -706,7 +813,7 @@ function renderLauncher(kueri){
   hasilLauncher = [...cocok];
   if (q) hasilLauncher.unshift({
     grup:"Perintah Noir", judul:`Tanya Noir: ${kueri.trim()}`,
-    rincian:"Belum tersambung, tersimpan sebagai quick capture lokal",
+    rincian: hubTersambung ? "Tersimpan sebagai quick capture lokal" : "Hub belum tersambung, tersimpan sebagai quick capture lokal",
     glyph:"noir", noir:true,
     jalan:() => {
       bukaPermukaan("noir");

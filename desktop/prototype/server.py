@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""NoirOS prototype Tahap A: server lokal kecil.
+"""NoirOS shell Tahap B: server lokal kecil.
 
-Tugasnya tiga: menyajikan shell, membuka aplikasi Fedora asli dari dock
-dan launcher lewat whitelist perintah, dan melaporkan status perangkat
-yang benar-benar terbaca (baterai, Wi-Fi). Semua yang tidak terbaca
-dilaporkan null, shell yang memberi label contoh.
+Tugasnya: menyajikan shell, membuka aplikasi Fedora asli dari dock dan
+launcher lewat whitelist perintah, melaporkan status perangkat yang
+benar-benar terbaca (baterai, Wi-Fi), membaca status agent dari hub
+Ruang Noir bila token lokal pengguna diatur (hub_client.py, token
+tidak pernah sampai ke frontend), dan menerapkan profil daya serta
+kontrol sistem tanpa sudo (daya.py). Semua yang tidak terbaca
+dilaporkan jujur, shell yang memberi label contoh.
 
 Jalan sebagai pengguna biasa, bind 127.0.0.1 saja, tanpa sudo.
 Endpoint aksi wajib header X-Noir-Token yang hanya diketahui shell.
@@ -24,8 +27,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SHELL = ROOT / "shell" / "index.html"
-CACHE = Path.home() / ".cache" / "noiros-prototype"
+CACHE = Path(os.environ.get("NOIROS_CACHE",
+                            Path.home() / ".cache" / "noiros-prototype"))
 TOKEN = secrets.token_hex(16)
+
+sys.path.insert(0, str(ROOT))
+import daya  # noqa: E402
+from hub_client import HubClient  # noqa: E402
+
+HUB = HubClient()
 
 # Whitelist aplikasi asli. Nilai: daftar kandidat perintah, yang pertama
 # ditemukan di PATH yang dipakai. Tanpa shell=True, argumen tetap.
@@ -74,7 +84,7 @@ def baca_wifi():
 
 
 class Penangan(BaseHTTPRequestHandler):
-    server_version = "NoirOSPrototype/0.1"
+    server_version = "NoirOSShell/0.2"
 
     def log_message(self, *args):  # diam, shell bukan layanan publik
         pass
@@ -105,7 +115,12 @@ class Penangan(BaseHTTPRequestHandler):
                 "baterai": baca_baterai(),
                 "wifi": baca_wifi(),
                 "aplikasi": {k: any(shutil.which(c[0]) for c in v) for k, v in APLIKASI.items()},
+                "kemampuan": daya.kemampuan(),
+                "profil_sistem": daya.profil_sistem(),
+                "hub_terkonfigurasi": HUB.terkonfigurasi,
             })
+        elif self.path == "/hub":
+            self.kirim_json(200, HUB.status())
         else:
             self.kirim_json(404, {"ok": False, "alasan": "tidak ditemukan"})
 
@@ -120,6 +135,11 @@ class Penangan(BaseHTTPRequestHandler):
             data = {}
         if self.path == "/buka":
             self.buka_aplikasi(data.get("app", ""))
+        elif self.path == "/profil":
+            self.kirim_json(200, daya.terapkan_profil(data.get("profil", "")))
+        elif self.path == "/kontrol":
+            self.kirim_json(200, daya.kontrol(data.get("aksi", ""),
+                                              data.get("nilai")))
         elif self.path == "/ukur":
             CACHE.mkdir(parents=True, exist_ok=True)
             with open(CACHE / "ukur.jsonl", "a", encoding="utf-8") as f:
@@ -180,7 +200,7 @@ def perintah_browser(url):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="NoirOS prototype Tahap A")
+    parser = argparse.ArgumentParser(description="NoirOS shell Tahap B")
     parser.add_argument("--buka-browser", action="store_true",
                         help="buka shell fullscreen di browser dan mati saat browser ditutup")
     parser.add_argument("--port", type=int, default=0, help="port lokal, 0 berarti acak")

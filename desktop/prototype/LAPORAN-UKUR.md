@@ -56,20 +56,60 @@ contoh yang terbukti), CPU idle, screenshot dari mesin target,
 rasa pakai harian. Semua itu menunggu Sofyan menjalankan
 ./jalankan.sh lalu ./ukur.sh di N100.
 
-## Ukur di N100 asli, 23 Desember 2026
+## Angka N100 asli, Tahap A
 
-Diuji langsung di laptop Sofyan (Fedora, KDE Plasma Wayland, Chrome
-app mode, profil terpisah). Shell jalan sebagai lapisan di atas sesi
-Fedora, ditutup bersih tanpa mengubah sistem.
+Diuji Noir langsung di laptop N100 Sofyan, Fedora KDE Plasma Wayland,
+Chrome app mode, 23 Desember 2026. Ini angka target yang menentukan,
+menggantikan pembanding mesin Rakit di atas untuk keputusan teknologi.
 
 | Ukuran | Hasil N100 | Target spek |
 | --- | --- | --- |
-| PSS total shell plus server, ukur 1 | 308,7 MB | di bawah 350 MB |
-| PSS total shell plus server, ukur 2 | 280,2 MB | di bawah 350 MB |
-| CPU idle ukur 1 (spike awal browser) | 13,85 persen | di bawah 2 persen |
-| CPU idle ukur 2 (setelah tenang) | 0,10 persen | di bawah 2 persen |
-| Waktu buka launcher Ctrl+K | 40 ms | di bawah 150 ms |
+| PSS idle | 308,7 MB lalu 280,2 MB setelah tenang | di bawah 350 MB |
+| CPU idle | 0,10 persen setelah tenang, spike awal 13,85 persen | di bawah 2 persen |
+| Buka launcher Ctrl+K | 40 ms | di bawah 150 ms |
+| Baterai dan Wi-Fi | terbaca asli | asli |
 
-Baterai dan Wi-Fi terbaca asli dari perangkat (baterai 100 persen,
-SSID terbaca di top bar). Screenshot launcher dari mesin target ada
-di desktop/screenshots/launcher-n100.png.
+Prototype masuk repo NoirOS folder desktop/prototype/, commit
+bdef433, menurut laporan Noir. Keputusan teknologi Tahap B dan jalur
+ukur Tauri ada di KEPUTUSAN-TEKNOLOGI.md.
+
+## Tes Tahap B
+
+tests/test_tahap_b.py, 34 cek lolos di mesin Rakit: autostart
+pasang, idempoten, cabut, dan file asing tidak ditimpa atau dihapus
+di direktori sementara; hub lawan mock lokal dengan Bearer token,
+User-Agent ruang-noir-watcher/1.0, poll mode peek, keadaan agent dan
+keputusan terbuka terbaca, token tidak bocor ke frontend, izin
+config 600 diperiksa, tanpa token label contoh tetap; profil daya
+dan kontrol lawan perintah palsu, Hemat memetakan ke power-saver,
+brightness dan volume dijepit rentang aman, aksi di luar whitelist
+ditolak; shell utuh menampilkan hub tersambung, keputusan mock,
+kontrol tersambung, profil Hemat ke sistem palsu dan blur mati,
+saklar Bluetooth mengubah sistem palsu, nol galat konsol.
+tests/test_shell.py Tahap A tetap 22 cek lolos.
+
+Belum teruji Tahap B: sambungan hub produksi dari N100 dengan token
+asli, power-profiles-daemon dan kontrol asli di Fedora KDE Sofyan,
+autostart saat login asli, turun Hemat otomatis dari baterai asli,
+dan angka Tauri. Semua menunggu uji di N100, autostart permanen dan
+push repo tetap approve eksplisit Sofyan terpisah.
+
+## Uji N100 Tahap B, 23 Desember 2026 malam
+
+Diuji Noir di laptop Intel N100 Sofyan, Fedora KDE Wayland, shell
+Chrome app mode, hub Ruang Noir tersambung dengan token khusus shell.
+
+- Ukur pertama, baru boot: PSS 448,5 MB, CPU idle 6,58 persen.
+- Ukur kedua, tenang: PSS 454,1 MB (target di bawah 350, belum
+  lolos, naik dari Tahap A 280,2 MB), CPU idle 0,00 persen (lolos),
+  launcher 13 ms (lolos target 150).
+- Rincian per proses sesi berikutnya, total sekitar 331 MB PSS:
+  server Python 16,6 MB, Chrome utama 153,6 MB, GPU 54,9 MB, dua
+  renderer 32,3 dan 12,3 MB, network utility 27,0 MB, zygote total
+  26,7 MB, storage utility 7,1 MB. Kondisi ukur antar sesi belum
+  setara, pohon Chrome tersangka utama, bukan kode shell.
+- Bukti visual: desktop/screenshots/tahap-b-hub-n100.png, badge HUB
+  TERSAMBUNG, keputusan menunggu isi keputusan asli hub, baterai dan
+  Wi-Fi asli terbaca.
+- Belum teruji: autostart login permanen, turun Hemat baterai asli,
+  angka Tauri.
