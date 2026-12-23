@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NoirAssistant" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/noir_bg</item>
+        <item name="android:textColor">@color/noir_text</item>
+        <item name="android:textColorHint">@color/noir_text_muted</item>
+        <item name="android:colorAccent">@color/noir_gold</item>
+        <item name="android:colorPrimary">@color/noir_bg</item>
+        <item name="android:colorPrimaryDark">@color/noir_bg</item>
+    </style>
+</resources>

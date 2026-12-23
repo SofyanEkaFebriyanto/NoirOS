@@ -1,0 +1,60 @@
+# OPPO A31 (CPH2015): MediaTek Helio P35 (MT6765), PowerVR GE8320, 6.5" 720 x 1600 panel, eMMC,
+# 4 GB RAM, 128 GB storage, single-slot (no A/B: boot and recovery are their own partitions).
+# Where each value was read is said beside it; "the tree" is the phone's Android device tree
+# (/sys/firmware/fdt, read as root on 2026-12-09, NoirOS 12.1 GSI on the 4.9.117 vendor kernel).
+name = "cph2015"
+description = "OPPO A31 (CPH2015)"
+soc = "mt6765"
+
+# The drivers this board may start. Empty at first: add one once its driver has been seen to work
+# here, in the order of docs/porting.md. Not available on this phone: gpu-mali-g52 (the GPU is a
+# PowerVR GE8320, no driver), touch-td4160 (the touch controller is a Novatek NT36525B on
+# spi@11013000, panel coords 720 x 1600).
+features = []
+
+# What the loader is built with (loader/mtkloader.c). Every address is this phone's.
+[loader]
+kernel_load = 0x40080000            # where LK starts a kernel: /proc/iomem "Kernel code"
+chain_stub = 0x4a000000             # free DRAM (System RAM 0x47dd0000-0x77feffff, clear of reserved blocks)
+xnu_base = 0xc0000000               # DRAM nothing else uses: above the modem's ccci block (ends 0xbe000000),
+xnu_size = 0x7f000000               # System RAM runs to 0x13fffefff in /proc/iomem
+marker = 0x80000000                 # DRAM past log_store (0x7ffc0000 + 0x40000); fbdiag phase 2 must prove it survives
+panic_log = 0x80100000
+panic_log_size = 0x80000
+scratch = 0x50000000                # 2 MB of free DRAM for staging
+test_buffer = 0xa0000000            # 4 MB for the eMMC read test (System RAM 0x9ff80000-0xbdffffff)
+core_order = [0, 1, 2, 3, 4, 5, 6, 7]   # eight Cortex-A53 (cpuinfo CPU part 0xd03), no big cluster
+system_partition = "xnusys"         # to be carved off the end of userdata (108.9 GiB, ~79 GB free)
+# big_cores_clock: no big cluster, and no [cpufreq] table read; leave out.
+
+# Android's ramoops (pstore): the only way a log leaves the phone. Region 0x47c90000 + 0xe0000
+# (the tree's /reserved-memory/pstore-reserved-memory@47c90000; kernel config PSTORE_MEM_ADDR/
+# SIZE, CONSOLE_SIZE 0x40000, PMSG_SIZE 0x10000). Zone offsets follow the same MTK layout as the
+# MT6768 phone (same region and zone sizes): dump records, console, ftrace, pmsg. fbdiag proves
+# the console address on the first run.
+[ramoops]
+console = 0x47d1f000                # region + 0x8f000
+console_size = 0x40000
+pmsg = 0x47d60000                   # region + 0xd0000
+pmsg_size = 0x10000
+
+# The panel and the framebuffer LK leaves (the tree's /reserved-memory/mblock-7-framebuffer).
+[display]
+fb_base = 0x7b2b0000
+fb_size = 0x1010000
+fb_pitch = 2944                     # bytes a line: 736 pixels (/sys/class/graphics/fb0/virtual_size), LK rounds 720 up
+width = 720
+height = 1600
+
+# loader/fbdiag.c, the first thing a port runs.
+[fbdiag]
+marker = 0x47d5f000                 # the header word of ramoops' ftrace zone (region + 0xcf000)
+probes = [0x42000000, 0x80000000, 0xc0000000, 0xd0000000]
+dump = []
+
+# A plain run (tools/xnu-cycle.sh without XNU_ARGS).
+[boot]
+android_device = "CPH2015"          # `adb shell getprop ro.product.device`
+cpus = 4
+seconds = 120
+bootargs = ["fbscale=2", "fbfit=3"]

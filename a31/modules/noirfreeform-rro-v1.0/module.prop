@@ -1,0 +1,6 @@
+id=noirfreeformrro
+name=Noir Freeform RRO
+version=v1.0
+versionCode=1
+author=Noir
+description=Overlay framework: config_freeformWindowManagement=true — biar Recents menampilkan opsi Freeform di NoirOS

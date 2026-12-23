@@ -1,0 +1,6 @@
+id=noiraudiofix
+name=Noir Audio Fix A31
+version=v1.3
+versionCode=4
+author=Noir
+description=Remove missing hearing_aid include that broke XInclude for the whole audio policy config, OPPO A31 GSI PE12

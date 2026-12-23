@@ -1,0 +1,11 @@
+*.img
+*.ozip
+*.apk
+*.zip
+local.properties
+.gradle/
+.gradle-home/
+.kotlin/
+build/
+__pycache__/
+*.keystore

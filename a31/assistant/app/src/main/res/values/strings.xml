@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Noir Assistant</string>
+    <string name="tile_label">Noir Assistant</string>
+    <string name="setup_title">Noir Assistant — tahap 4</string>
+    <string name="setup_subtitle">Kerangka: bubble + overlay + tile. Chat ke server belum tersambung.</string>
+    <string name="btn_overlay_permission">1. Izinkan tampil di atas aplikasi</string>
+    <string name="btn_usage_access">2. Izinkan akses penggunaan (untuk sembunyi saat video/game)</string>
+    <string name="btn_start_bubble">Mulai bubble</string>
+    <string name="btn_stop_bubble">Matikan bubble</string>
+    <string name="btn_open_overlay">Buka overlay (tes)</string>
+    <string name="overlay_hint">Tulis pesan… (tahap 4: balasan server belum tersedia)</string>
+    <string name="send">Kirim</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_online">Online</string>
+    <string name="assistant_greeting">Halo, ini Noir Assistant (kerangka tahap 4). Saya sedang offline — chat ke noir-brain belum tersambung, jadi saya belum bisa menjawab seperti biasa. Perintah lokal, quick capture, dan suara menyusul di tahap 5–8.</string>
+    <string name="stub_reply">Pesanmu tersimpan di sesi ini saja (offline). Balasan dari noir-brain belum tersedia — itu stub tahap 5, bukan jawaban sungguhan.</string>
+    <string name="bubble_hidden_toast">Bubble disembunyikan. Panggil lagi dari Quick Settings tile.</string>
+    <string name="bubble_off_toast">Bubble dimatikan.</string>
+    <string name="notification_title">Noir Assistant aktif</string>
+    <string name="notification_text">Bubble aktif — ketuk untuk membuka pengaturan.</string>
+    <string name="menu_hide">Sembunyikan</string>
+    <string name="menu_move">Pindah posisi (seret bubble)</string>
+    <string name="menu_settings">Pengaturan</string>
+    <string name="menu_disable">Matikan bubble</string>
+</resources>

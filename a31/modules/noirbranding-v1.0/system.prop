@@ -1,0 +1,7 @@
+# NoirOS Branding v1.0
+# Display identity only — ro.build.fingerprint is deliberately NOT touched
+# (GMS / Play Integrity depend on it). ro.product.device stays OP4C7D.
+ro.product.model=NoirOS A31
+ro.product.brand=Noir
+ro.product.manufacturer=Noir
+ro.product.name=NoirOS_A31

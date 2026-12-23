@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palet gelap, senada Noir Studio (emas dipakai hemat, hanya aksen). -->
+    <color name="noir_bg">#17171C</color>
+    <color name="noir_panel">#1F1F26</color>
+    <color name="noir_panel_border">#3A3A44</color>
+    <color name="noir_text">#EDEDEF</color>
+    <color name="noir_text_muted">#9C9CA8</color>
+    <color name="noir_gold">#E8B84B</color>
+    <color name="noir_offline">#F5C542</color>
+    <color name="noir_online">#4CAF50</color>
+    <color name="noir_bubble_bg">#17171C</color>
+    <color name="noir_user_bubble">#2C2C38</color>
+    <color name="noir_assistant_bubble">#23232C</color>
+</resources>

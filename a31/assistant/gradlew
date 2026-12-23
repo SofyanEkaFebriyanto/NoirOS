@@ -1,0 +1,24 @@
+#!/bin/sh
+# gradlew pengganti untuk VM ini: pakai distribusi Gradle yang sudah ter-cache
+# di ~/workspace/tools/gradle-home (gradle-9.3.1-all), tanpa download.
+#
+# GRADLE_USER_HOME diarahkan ke .gradle-home LOKAL proyek (bukan
+# ~/workspace/tools/gradle-home) karena di sana ada init script
+# local-repo.init.gradle (milik setup Flutter) yang menghapus semua repo
+# dari pluginManagement/dependencyResolutionManagement dan hanya menyisakan
+# repo Maven lokal — sehingga artefak yang tidak ada di repo lokal (aapt2,
+# plugin marker) tidak pernah dicari ke remote. .gradle-home/gradle.properties
+# adalah SYMLINK ke file yang sama (proxy egress + daemon=false +
+# preferIPv4Stack), jadi tidak ada salinan kredensial.
+set -e
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+GRADLE_HOME_DIR="$HOME/workspace/tools/gradle-home"
+GRADLE_BIN="$(ls -d "$GRADLE_HOME_DIR"/wrapper/dists/gradle-9.3.1-all/*/gradle-9.3.1/bin/gradle 2>/dev/null | head -n 1)"
+if [ -z "$GRADLE_BIN" ]; then
+    echo "gradle 9.3.1 tidak ditemukan di $GRADLE_HOME_DIR/wrapper/dists" >&2
+    exit 1
+fi
+export GRADLE_USER_HOME="$SCRIPT_DIR/.gradle-home"
+export JAVA_HOME="$HOME/workspace/tools/jdk17"
+export JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true"
+exec "$GRADLE_BIN" -p "$SCRIPT_DIR" "$@"

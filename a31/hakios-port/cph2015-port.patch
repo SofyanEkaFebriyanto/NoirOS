@@ -1,0 +1,446 @@
+diff --git a/kernel/overlay/bsd/dev/mtk_emmc.c b/kernel/overlay/bsd/dev/mtk_emmc.c
+index bdb4db9..d706254 100644
+--- a/kernel/overlay/bsd/dev/mtk_emmc.c
++++ b/kernel/overlay/bsd/dev/mtk_emmc.c
+@@ -150,17 +150,25 @@ stop(void)
+ 	return wait_int(INT_CMDRDY, INT_CMDTMO | INT_RSPCRCERR, "stop") && wait_idle();
+ }
+ 
++static bool read_opcode(uint32_t opcode, uint32_t arg, uint32_t blocks, uint32_t *dst);
++
+ /* blocks of 512 bytes from the card's block lba into dst (4-aligned) */
+ static bool
+ read_blocks(uint64_t lba, uint32_t blocks, uint32_t *dst)
++{
++	return read_opcode(blocks == 1 ? 17 : 18, (uint32_t)lba, blocks, dst);
++}
++
++static bool
++read_opcode(uint32_t opcode, uint32_t arg, uint32_t blocks, uint32_t *dst)
+ {
+ 	if (!wait_idle()) {
+ 		return false;
+ 	}
+ 	pio_mode();
+ 	wr(SDC_BLK_NUM, blocks);
+-	wr(SDC_ARG, (uint32_t)lba);                 /* high capacity: the unit is a block */
+-	wr(SDC_CMD, (blocks == 1 ? 17 : 18) | CMD_RSP_R1 | (blocks == 1 ? CMD_DTYPE_SINGLE : CMD_DTYPE_MULTI) | CMD_BLKLEN(512));
++	wr(SDC_ARG, arg);
++	wr(SDC_CMD, opcode | CMD_RSP_R1 | (blocks == 1 ? CMD_DTYPE_SINGLE : CMD_DTYPE_MULTI) | CMD_BLKLEN(512));
+ 	if (!wait_int(INT_CMDRDY, INT_CMDTMO | INT_RSPCRCERR, "command")) {
+ 		return false;
+ 	}
+@@ -221,8 +229,17 @@ find_partition(void)
+ 	uint32_t count, size;
+ 
+ 	if (!read_retrying(1, 1, sector) || memcmp(s, "EFI PART", 8) != 0) {
+-		printf("emmc: no GPT (%s)\n", emmc_failed ? emmc_failed : "no signature");
+-		return false;
++		/* no primary header (OPPO A31 keeps an lk image in blocks 0-63): the backup
++		 * header is the card's last block, its count from EXT_CSD (CMD8) */
++		uint32_t sectors = 0;
++
++		if (read_opcode(8, 0, 1, sector)) {
++			memcpy(&sectors, s + 212, 4);
++		}
++		if (!sectors || !read_retrying(sectors - 1, 1, sector) || memcmp(s, "EFI PART", 8) != 0) {
++			printf("emmc: no GPT (%s)\n", emmc_failed ? emmc_failed : "no signature");
++			return false;
++		}
+ 	}
+ 	memcpy(&entries_lba, s + 72, 8);
+ 	memcpy(&count, s + 80, 4);
+diff --git a/loader/chainboot.py b/loader/chainboot.py
+index e25b337..035c824 100644
+--- a/loader/chainboot.py
++++ b/loader/chainboot.py
+@@ -15,6 +15,7 @@ import gzip
+ import hashlib
+ import struct
+ import sys
++import zlib
+ 
+ CHAIN_OFFSET = 0x40000
+ BOOT_PARTITION = 32 << 20
+@@ -30,9 +31,9 @@ def main():
+     d = open(src, 'rb').read()
+     assert d[:8] == b'ANDROID!', 'not an Android boot image'
+     ksize, _, rsize, _, ssize, _, _, page, hver = struct.unpack_from('<9I', d, 8)
+-    assert hver == 2, f'header v{hver}, expected 2'
+-    rdo_size = struct.unpack_from('<I', d, 1632)[0]
+-    dtb_size = struct.unpack_from('<I', d, 1648)[0]
++    assert hver in (1, 2), f'header v{hver}, expected 1 or 2'
++    rdo_size = struct.unpack_from('<I', d, 1632)[0] if hver >= 1 else 0
++    dtb_size = struct.unpack_from('<I', d, 1648)[0] if hver == 2 else 0
+ 
+     def pages(n):
+         return (n + page - 1) // page * page
+@@ -44,7 +45,16 @@ def main():
+     rdo = d[off:off + rdo_size]; off += pages(rdo_size)
+     dtb = d[off:off + dtb_size]
+ 
+-    image = gzip.decompress(kernel) if kernel[:2] == b'\x1f\x8b' else kernel
++    # Header v1 (MTK vendor kernels): the kernel is gzip with the DTB appended after the gzip
++    # stream, which LK finds there and hands to the kernel in x0. Keep the appended bytes and
++    # put them back after the new gzip stream, byte for byte.
++    appended = b''
++    if kernel[:2] == b'\x1f\x8b':
++        dec = zlib.decompressobj(31)
++        image = dec.decompress(kernel)
++        appended = dec.unused_data
++    else:
++        image = kernel
+     assert image[0x38:0x3c] == b'ARM\x64', 'Android kernel is not an arm64 Image'
+     linux_image_size = struct.unpack_from('<Q', image, 0x10)[0]
+ 
+@@ -59,7 +69,7 @@ def main():
+     blob = bytes(prog) + b'\0' * (CHAIN_OFFSET - len(prog)) + image
+     if payload:
+         blob = pad(blob, 16) + payload
+-    new_kernel = gzip.compress(blob, 9, mtime=0)
++    new_kernel = gzip.compress(blob, 9, mtime=0) + appended
+ 
+     hdr = bytearray(d[:page])
+     struct.pack_into('<I', hdr, 8, len(new_kernel))
+diff --git a/loader/fbdiag.c b/loader/fbdiag.c
+index b1b1bc6..6d474df 100644
+--- a/loader/fbdiag.c
++++ b/loader/fbdiag.c
+@@ -278,21 +278,17 @@ void fbdiag_main(uint64_t dtb)
+ 	dbg_hex(rd32(TOPRGU_LENGTH), 8);
+ 	dbg_putc('\n');
+ 
+-	/* LENGTH: timeout in units of 512 ticks of 32 kHz in bits 15:5, key 0x08. MODE: key, EN. */
++	/* cph2015: neither the TOPRGU watchdog reset nor the software warm reset brought phase 2
++	 * up (marker lost or no reset at all; the screen stayed on the bars). Skip the reset:
++	 * leave markers in three places and chain to Android directly. The next run reads the
++	 * markers back and says what survived an Android boot and a reboot. */
++	dbg_puts("marker before: ");
++	dbg_hex(rd32(MARKER_PA), 8);
++	dbg_putc('\n');
+ 	wr32(MARKER_PA, MARKER_PHASE2);
+-	wr32(TOPRGU_LENGTH, ((WDT_SECONDS * 32768u / 512u) << 5) | 0x8u);
+-	wr32(TOPRGU_RESTART, TOPRGU_RESTART_KEY);
+-	wr32(TOPRGU_MODE, TOPRGU_MODE_KEY | 0x80u | 0x1u); /* DDR_RESERVE | EN */
+-	dbg_puts("WDT armed: MODE=");
+-	dbg_hex(rd32(TOPRGU_MODE), 8);
+-	dbg_puts(" LENGTH=");
+-	dbg_hex(rd32(TOPRGU_LENGTH), 8);
+-	dbg_puts("\nwaiting for the watchdog\n");
+-	for (int s = 0; s < 60; s++) {
+-		dbg_dec(s);
+-		dbg_putc(' ');
+-		dbg_delay_ms(1000);
+-	}
+-	dbg_puts("\nwatchdog did not fire: software reset\n");
+-	wdt_reset();
++	wr32(0x80000000u, MARKER_PHASE2);
++	wr32(0x47d6f000u, MARKER_PHASE2); /* tail of ramoops' pmsg zone */
++	dbg_puts("markers written, chaining to Android in 3 s\n");
++	dbg_delay_ms(3000);
++	chain_android();
+ }
+diff --git a/loader/msdc.h b/loader/msdc.h
+index 1192bba..b54da20 100644
+--- a/loader/msdc.h
++++ b/loader/msdc.h
+@@ -193,4 +193,48 @@ static int msdc_read(uint64_t lba, uint32_t blocks, void *dst)
+ 	return 1;
+ }
+ 
++/* The card's sector count from EXT_CSD (CMD8), 0 on failure. Needed where the primary GPT
++ * header is not at block 1 (OPPO A31: block 0-63 hold an lk image; only the backup GPT at
++ * the last block exists). */
++static uint32_t msdc_sec_count(void)
++{
++	static uint8_t ext[512] __attribute__((aligned(16)));
++
++	if (!msdc_wait_idle()) {
++		return 0;
++	}
++	msdc_pio_mode();
++	wr32(msdc_base + SDC_BLK_NUM, 1);
++	wr32(msdc_base + SDC_ARG, 0);
++	wr32(msdc_base + SDC_CMD, CMD_OPC(8) | CMD_RSP_R1 | CMD_DTYPE_SINGLE | CMD_BLKLEN(512));
++	if (!msdc_wait_int(INT_CMDRDY, INT_CMDTMO | INT_RSPCRCERR, "ext_csd cmd")) {
++		return 0;
++	}
++	volatile uint32_t *out = (volatile uint32_t *)ext;
++
++	for (uint32_t left = 512 / 4; left;) {
++		uint32_t fifo = rd32(msdc_base + MSDC_FIFOCS) & 0xff, spin = 0;
++
++		while (fifo < 4) {
++			if (++spin > 20000000) {
++				return 0;
++			}
++			fifo = rd32(msdc_base + MSDC_FIFOCS) & 0xff;
++		}
++		uint32_t words = fifo / 4;
++
++		if (words > left) {
++			words = left;
++		}
++		for (uint32_t i = 0; i < words; i++) {
++			*out++ = rd32(msdc_base + MSDC_RXDATA);
++		}
++		left -= words;
++	}
++	if (!msdc_wait_int(INT_XFER_COMPL, INT_DATTMO | INT_DATCRCERR, "ext_csd end")) {
++		return 0;
++	}
++	return *(volatile uint32_t *)(ext + 212);
++}
++
+ #endif /* MSDC_H */
+diff --git a/loader/mtkloader.c b/loader/mtkloader.c
+index 2ef85ec..9cc01f3 100644
+--- a/loader/mtkloader.c
++++ b/loader/mtkloader.c
+@@ -390,17 +390,32 @@ static void out_dec(uint64_t v)
+ 
+ /* ---- run state ---- */
+ 
++/* cph2015: DRAM does not survive the force restart that ends a hung run, so the marker
++ * also lives in ramoops (console zone tail, ftrace header, pmsg zone tail), which does. */
++static const uint64_t marker_ramoops[] = { 0x47d5f000ULL, 0x47d5e000ULL, 0x47d6f000ULL };
++
+ static void marker_set(uint32_t v)
+ {
+ 	for (int i = 0; i < 3; i++) {
+ 		wr32(MARKER_PA + 64 * i, v);
++		wr32(marker_ramoops[i], v);
+ 	}
+ }
+ 
+ static uint32_t marker_get(void)
+ {
+-	uint32_t a = rd32(MARKER_PA), b = rd32(MARKER_PA + 64), c = rd32(MARKER_PA + 128);
+-	return (a == b || a == c) ? a : (b == c ? b : 0);
++	uint32_t a = rd32(marker_ramoops[0]), b = rd32(marker_ramoops[1]),
++	         c = rd32(marker_ramoops[2]);
++	uint32_t r = (a == b || a == c) ? a : (b == c ? b : 0);
++
++	if (r == MARK_RUNNING || r == MARK_DONE) {
++		return r;
++	}
++	a = rd32(MARKER_PA);
++	b = rd32(MARKER_PA + 64);
++	c = rd32(MARKER_PA + 128);
++	r = (a == b || a == c) ? a : (b == c ? b : 0);
++	return (r == MARK_RUNNING || r == MARK_DONE) ? r : 0;
+ }
+ 
+ /* ---- the display ---- */
+@@ -638,7 +653,14 @@ static int gpt_find(const char *name, uint64_t *lba, uint64_t *blocks)
+ 		return 0;
+ 	}
+ 	if (memcmp_n(sector_buf, "EFI PART", 8)) {
+-		return 0;
++		/* no primary header (OPPO A31 keeps an lk image in blocks 0-63): the backup
++		 * header is the card's last block */
++		uint32_t sectors = msdc_sec_count();
++
++		if (!sectors || !msdc_read(sectors - 1, 1, sector_buf) ||
++		    memcmp_n(sector_buf, "EFI PART", 8)) {
++			return 0;
++		}
+ 	}
+ 	uint64_t ent_lba = *(volatile uint64_t *)(sector_buf + 72);
+ 	uint32_t count = *(volatile uint32_t *)(sector_buf + 80);
+@@ -2584,7 +2606,7 @@ static void msdc1_probe(void)
+ static void msdc_self_test(void)
+ {
+ 	static uint8_t buf[4096] __attribute__((aligned(16)));
+-	const uint64_t boot_a_lba = 0xf5000; /* from LK's partition table */
++	uint64_t boot_a_lba = 0xf5000, blocks = 0; /* replaced from the GPT below */
+ 	int ok;
+ 
+ 	/* a hang in here must not keep the phone: the watchdog brings Android back */
+@@ -2602,6 +2624,18 @@ static void msdc_self_test(void)
+ 	out_hex(rd32(MSDC0_BASE + SDC_STS));
+ 	out(" INT ");
+ 	out_hex(rd32(MSDC0_BASE + MSDC_INT));
++	out(" IOCON ");
++	out_hex(rd32(MSDC0_BASE + MSDC_IOCON));
++	out(" EMMC_IOCON ");
++	out_hex(rd32(MSDC0_BASE + 0x7c));
++	out(" ADV_CFG0 ");
++	out_hex(rd32(MSDC0_BASE + 0x64));
++	out(" DMA_CTRL ");
++	out_hex(rd32(MSDC0_BASE + 0x98));
++	out(" DMA_CFG ");
++	out_hex(rd32(MSDC0_BASE + 0x9c));
++	out(" FIFOCS ");
++	out_hex(rd32(MSDC0_BASE + MSDC_FIFOCS));
+ 	out("\n");
+ 
+ 	/* the card's state, before touching the data lines at all */
+@@ -2622,9 +2656,113 @@ static void msdc_self_test(void)
+ 		out("\n");
+ 	}
+ 
+-	memset(buf, 0, sizeof(buf));
++	for (uint64_t lba = 0; lba <= 2; lba++) {
++		memset(buf, 0xa5, sizeof(buf));
++		ok = msdc_read(lba, 1, buf);
++		msdc_dump("block      ", lba, buf, ok);
++		out("  tail: ");
++		for (int i = 0; i < 8; i++) {
++			out_hex(buf[504 + i]);
++			out_putc(' ');
++		}
++		out(" FIFOCS ");
++		out_hex(rd32(MSDC0_BASE + MSDC_FIFOCS));
++		out("\n");
++	}
++	memset(buf, 0xa5, sizeof(buf));
+ 	ok = msdc_read(1, 1, buf);
+-	msdc_dump("GPT header ", 1, buf, ok);
++	msdc_dump("GPT again  ", 1, buf, ok);
++
++	if (gpt_find("boot", &boot_a_lba, &blocks)) {
++		out("GPT: boot at lba ");
++		out_hex(boot_a_lba);
++		out(" blocks ");
++		out_hex(blocks);
++		out("\n");
++	} else {
++		out("GPT: boot NOT FOUND\n");
++	}
++	if (gpt_find("userdata", &blocks, &blocks)) {
++		out("GPT: userdata found\n");
++	} else {
++		out("GPT: userdata NOT FOUND\n");
++	}
++
++	/* LK may have left the card pointing at a boot area partition: CMD17 then reads LK's
++	 * own image, not the user area. Ask the card (CMD8 EXT_CSD) and switch back (CMD6). */
++	{
++		static uint8_t ext[512] __attribute__((aligned(16)));
++
++		memset(ext, 0, sizeof(ext));
++		ok = 0;
++		if (msdc_wait_idle()) {
++			msdc_pio_mode();
++			wr32(MSDC0_BASE + SDC_BLK_NUM, 1);
++			wr32(MSDC0_BASE + SDC_ARG, 0);
++			wr32(MSDC0_BASE + SDC_CMD, CMD_OPC(8) | CMD_RSP_R1 | CMD_DTYPE_SINGLE | CMD_BLKLEN(512));
++			if (msdc_wait_int(INT_CMDRDY, INT_CMDTMO | INT_RSPCRCERR, "ext_csd cmd")) {
++				uint32_t left = 512 / 4;
++				volatile uint32_t *outp = (volatile uint32_t *)ext;
++
++				while (left) {
++					uint32_t fifo = rd32(MSDC0_BASE + MSDC_FIFOCS) & 0xff, spin = 0;
++
++					while (fifo < 4 && ++spin < 20000000) {
++						fifo = rd32(MSDC0_BASE + MSDC_FIFOCS) & 0xff;
++					}
++					if (fifo < 4) {
++						break;
++					}
++					uint32_t words = fifo / 4;
++
++					if (words > left) {
++						words = left;
++					}
++					for (uint32_t i = 0; i < words; i++) {
++						*outp++ = rd32(MSDC0_BASE + MSDC_RXDATA);
++					}
++					left -= words;
++				}
++				ok = left == 0 &&
++				    msdc_wait_int(INT_XFER_COMPL, INT_DATTMO | INT_DATCRCERR, "ext_csd end");
++			}
++		}
++		out("EXT_CSD read ");
++		out(ok ? "ok" : "FAILED");
++		out(": partition_config[179] ");
++		out_hex(ext[179]);
++		out(" hs_timing[185] ");
++		out_hex(ext[185]);
++		out(" bus_width[183] ");
++		out_hex(ext[183]);
++		out(" sec_count ");
++		out_hex(*(volatile uint32_t *)(ext + 212));
++		out("\n");
++		if (ok && (ext[179] & 0x7) != 0) {
++			/* CMD6 SWITCH: write byte 179, access bits [2:0] = 0 (user area), keep the rest */
++			uint32_t val = ext[179] & ~0x7u;
++
++			if (msdc_wait_idle()) {
++				wr32(MSDC0_BASE + MSDC_INT, rd32(MSDC0_BASE + MSDC_INT));
++				msdc_int_seen = 0;
++				wr32(MSDC0_BASE + SDC_ARG, (3u << 24) | (179u << 16) | (val << 8));
++				wr32(MSDC0_BASE + SDC_CMD, CMD_OPC(6) | CMD_RSP_R1B);
++				ok = msdc_wait_int(INT_CMDRDY, INT_CMDTMO | INT_RSPCRCERR, "switch");
++				out("CMD6 switch to user area: ");
++				out(ok ? "ok" : "FAILED");
++				out(" resp ");
++				out_hex(rd32(MSDC0_BASE + SDC_RESP0));
++				out("\n");
++				msdc_wait_idle();
++			}
++			memset(buf, 0xa5, sizeof(buf));
++			ok = msdc_read(1, 1, buf);
++			msdc_dump("GPT user   ", 1, buf, ok);
++			memset(buf, 0xa5, sizeof(buf));
++			ok = msdc_read(0, 1, buf);
++			msdc_dump("MBR user   ", 0, buf, ok);
++		}
++	}
+ 
+ 	memset(buf, 0, sizeof(buf));
+ 	ok = msdc_read(boot_a_lba, 1, buf);
+diff --git a/userland/build.sh b/userland/build.sh
+index 2785c1d..94cecd9 100755
+--- a/userland/build.sh
++++ b/userland/build.sh
+@@ -67,7 +67,7 @@ linktree() { # linktree DIR NEW: NEW (which is not there yet) becomes DIR's tree
+ 	if [ "$(uname -s)" = Darwin ]; then
+ 		mkdir -p "$2" && (dst=$(cd "$2" && pwd) && cd "$1" && pax -rwl -p e . "$dst")
+ 	else
+-		cp -al "$1" "$2"
++		cp -al --no-preserve=ownership "$1" "$2"
+ 	fi
+ }
+ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+@@ -79,13 +79,13 @@ SYSFILES=../system
+ CACHE=$SYSFILES/20F66__iPhone10,3_6
+ # system/rootfs and system/cryptex must be this copy's own directories of hard links, the way
+ # tools/new-workspace.sh makes them. A symlink to another copy's tree makes sysroot a symlink too, because
+-# cp -a does not follow one, and then every rm -rf and mv below edits the shared extraction in place. That
++# cp -a --no-preserve=ownership does not follow one, and then every rm -rf and mv below edits the shared extraction in place. That
+ # happened on 19 October 2026: 491 LaunchDaemons, NanoLaunchDaemons, LaunchAngels, xpc/launchd.plist and
+ # private/var went out of the main copy's tree, and only the hard links in the other copies still held them.
+ for d in rootfs cryptex cryptex-app; do
+ 	[ -L $SYSFILES/$d ] || continue
+ 	echo "build.sh: system/$d is a symlink to $(readlink $SYSFILES/$d)" >&2
+-	echo "build.sh: it has to be a directory of this copy's own: rm it and cp -al the original over," >&2
++	echo "build.sh: it has to be a directory of this copy's own: rm it and cp -al --no-preserve=ownership the original over," >&2
+ 	echo "build.sh: as tools/new-workspace.sh does. Building against a link damages the shared tree." >&2
+ 	exit 1
+ done
+@@ -552,7 +552,7 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
+ 	# /private/preboot/jb once the system's volume is the root -- the volume where a rootless jailbreak keeps its
+ 	# Procursus on a reference phone as well; init grafts it onto /var/jb (src/init.c, mount_writable)
+ 	if [ -d ../jb/root/var/jb ]; then
+-		cp -a ../jb/root/var/jb flashboot/jb
++		cp -a --no-preserve=ownership ../jb/root/var/jb flashboot/jb
+ 		mkdir -p flashboot/jb-rw        # where init mounts the prefix's writable copy (src/init.c)
+ 		# and what Sileo runs from /bin, for init to put over the system's volume's /bin (see the system image below)
+ 		mkdir -p flashboot/jb-bin
+@@ -640,11 +640,11 @@ if [ -f $SYSFILES/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
+ 	# filesystem made afresh at every boot -- so init copies it there (src/init.c, copy_tree).
+ 	if [ -d ../jb/root/var/jb ]; then
+ 		rm -rf sysroot/jb
+-		cp -a ../jb/root/var/jb sysroot/jb
++		cp -a --no-preserve=ownership ../jb/root/var/jb sysroot/jb
+ 		# the applications of the prefix are system applications here: LaunchServices builds its
+ 		# database afresh at every boot by walking /Applications, which is how their icons appear
+ 		for app in sysroot/jb/Applications/*.app; do
+-			[ -d "$app" ] && cp -a "$app" sysroot/Applications/
++			[ -d "$app" ] && cp -a --no-preserve=ownership "$app" sysroot/Applications/
+ 		done
+ 		# Sileo moves, copies and removes files as root with /bin/mv, /bin/cp, /bin/rm, /bin/mkdir and
+ 		# /bin/chmod -- where a jailbreak with a writable root keeps them -- and the system's /bin has df and ps
