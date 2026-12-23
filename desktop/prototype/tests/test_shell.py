@@ -90,9 +90,9 @@ def main():
         page.screenshot(path=SHOT / "01-desktop-1600x900.png")
 
         # Launcher: buka, filter, panah, Enter, Esc
-        page.keyboard.press("Control+k")
+        page.keyboard.press("Meta+Space")
         page.wait_for_timeout(300)
-        cek("Launcher terbuka Ctrl+K", page.locator("#overlay-launcher.buka").count() == 1)
+        cek("Launcher terbuka Windows+Space", page.locator("#overlay-launcher.buka").count() == 1)
         ukur = page.locator("#launcher-ukur").inner_text()
         cek("Waktu buka launcher terukur", "ms" in ukur, ukur)
         page.screenshot(path=SHOT / "02-launcher-1600x900.png")

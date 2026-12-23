@@ -94,15 +94,9 @@ autostart saat login asli, turun Hemat otomatis dari baterai asli,
 dan angka Tauri. Semua menunggu uji di N100, autostart permanen dan
 push repo tetap approve eksplisit Sofyan terpisah.
 
-## R1 real-time teruji N100, 24 Desember 2026 dini hari
+## Ruang Noir full teruji N100, 24 Desember 2026
 
-Portal ScreenCast KDE dan mikrofon asli jalan. Run urutan benar
-pertama respons 520 ms. Dua temuan uji asli: echo feedback penerima
-di perangkat sama, dan penerima yang sambung sebelum sesi berhenti
-sendiri di bawah 10 detik. Keduanya diperbaiki, mute default dan
-long-poll menunggu sesi. Uji median revisi tiga run tanpa sambung
-ulang: 489, 344, 354 ms. Median 354 ms, di bawah target 1 detik.
-PSS shell stream mati 357,7 MB, stream jalan 394,1 MB, profil
-browser baru belum sebanding median Tahap B 323,9 MB. Shortcut
-launcher diganti atas permintaan Sofyan: Windows+Space, bukan
-Ctrl+K, diterapkan build berikutnya.
+Windows+Space membuka launcher, kirim pesan hub lolos, approve
+keputusan test id 1 resolved chosen Approve chosen_by shell.
+Scope approve yang dicek hub decisions:approve. Real-time jalan
+lagi sesudah penerima dibuka ke port shell aktif, RTT 5-38 ms.

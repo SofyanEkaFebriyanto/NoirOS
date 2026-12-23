@@ -235,6 +235,23 @@ class Penangan(BaseHTTPRequestHandler):
             with open(CACHE / "ukur.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"waktu": time.time(), **data}) + "\n")
             self.kirim_json(200, {"ok": True})
+        elif self.path == "/hub/pesan":
+            self.kirim_json(200, HUB.kirim_pesan(
+                data.get("ruangan", "tim"), data.get("teks", ""),
+                konfirmasi=bool(data.get("konfirmasi"))))
+        elif self.path == "/hub/tugas":
+            self.kirim_json(200, HUB.buat_tugas(
+                data.get("judul", ""), data.get("untuk", "Noir"),
+                data.get("detail", ""), data.get("wilayah", "shell")))
+        elif self.path == "/hub/tugas/ubah":
+            self.kirim_json(200, HUB.ubah_tugas(
+                data.get("id"), data.get("status", "")))
+        elif self.path == "/hub/keputusan":
+            self.kirim_json(200, HUB.putuskan(
+                data.get("id"), data.get("pilihan", ""),
+                konfirmasi=bool(data.get("konfirmasi"))))
+        elif self.path == "/hub/notifikasi":
+            self.kirim_json(200, HUB.notifikasi(data.get("sejak_id", 0)))
         elif self.path == "/realtime/mulai":
             self.kirim_json(200, REALTIME.mulai(
                 layar=data.get("layar", True),

@@ -112,7 +112,11 @@ def _ringkas(body):
             continue
         judul = d.get("title") or d.get("judul") or d.get("question") or d.get("body")
         if isinstance(judul, str) and judul.strip():
-            menunggu.append({"judul": judul.strip()[:160]})
+            opsi = d.get("options") or d.get("opsi") or d.get("choices") or []
+            if isinstance(opsi, str):
+                opsi = [o.strip() for o in opsi.split(",") if o.strip()]
+            menunggu.append({"id": d.get("id"), "judul": judul.strip()[:160],
+                             "opsi": [str(o) for o in opsi][:6]})
     return {"agent": agent, "keputusan_menunggu": menunggu[:8],
             "pesan_terbaca": len(pesan)}
 
@@ -153,3 +157,60 @@ class HubClient:
                  **_ringkas(body if isinstance(body, dict) else {})}
         self._cache, self._cache_waktu = hasil, kini
         return hasil
+
+    # --- koneksi full, scopes minimum disetujui Sofyan ---
+    def _minta(self, jalur, isi=None):
+        if not self.terkonfigurasi:
+            return {"ok": False, "alasan": "token hub belum diatur"}
+        req = urllib.request.Request(
+            self.config["url"] + jalur,
+            method="POST" if isi is not None else "GET",
+            data=json.dumps(isi).encode() if isi is not None else None,
+            headers={"User-Agent": USER_AGENT,
+                     "Authorization": "Bearer " + self.config["token"],
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(_TanpaRedirect()).open(req, timeout=8) as r:
+                body = json.loads(r.read().decode("utf-8") or "{}")
+            return {"ok": True, "hasil": body}
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "alasan": f"hub menolak HTTP {e.code}, scopes mungkin belum dinaikkan"}
+        except (OSError, ValueError, RuntimeError) as e:
+            return {"ok": False, "alasan": f"hub tidak menjawab ({type(e).__name__})"}
+
+    def kirim_pesan(self, ruangan, teks, konfirmasi=False):
+        if not konfirmasi:
+            return {"ok": False, "alasan": "butuh konfirmasi eksplisit Sofyan"}
+        if not str(teks or "").strip():
+            return {"ok": False, "alasan": "pesan kosong"}
+        return self._minta("/messages",
+                           {"body": str(teks)[:4000]})
+
+    def buat_tugas(self, judul, untuk="Noir", detail="", wilayah="shell"):
+        if not str(judul or "").strip():
+            return {"ok": False, "alasan": "judul tugas kosong"}
+        return self._minta("/tasks",
+                           {"untuk": untuk, "judul": str(judul)[:300],
+                            "detail": str(detail or judul)[:2000],
+                            "wilayah": str(wilayah or "shell")[:120]})
+
+    def ubah_tugas(self, tugas_id, status):
+        # Rute asli hub: approve atau reject tugas, bukan ubah status bebas.
+        if status == "done":
+            return self._minta(f"/tasks/{tugas_id}/approve", {})
+        if status == "blocked":
+            return self._minta(f"/tasks/{tugas_id}/reject", {})
+        return {"ok": False, "alasan": "hub hanya approve atau reject tugas"}
+
+    def putuskan(self, keputusan_id, pilihan, konfirmasi=False):
+        # choice adalah teks opsi keputusan persis seperti tampil,
+        # misalnya Setujui atau Tolak / Revisi, bukan approve/reject.
+        if not konfirmasi:
+            return {"ok": False, "alasan": "butuh konfirmasi eksplisit Sofyan per keputusan"}
+        if not str(pilihan or "").strip():
+            return {"ok": False, "alasan": "teks opsi keputusan kosong"}
+        return self._minta(f"/decisions/{keputusan_id}/choose",
+                           {"choice": str(pilihan)})
+
+    def notifikasi(self, sejak_id=0):
+        return self._minta(f"/agent/poll?mode=peek&decision_since_id={int(sejak_id)}")

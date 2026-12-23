@@ -430,6 +430,24 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
     <button class="btn-primer" type="button" id="btn-capture">Simpan lokal</button>
     <ul id="daftar-capture" aria-label="Catatan tersimpan"></ul>
     <div style="margin-top:22px">
+      <h2 class="label">Ruang Noir</h2>
+      <p style="color:var(--teks2);font-size:13px">Chat hub, tugas,
+        dan notifikasi dari shell. Kirim pesan selalu konfirmasi
+        eksplisit dulu. Approve keputusan dari shell jalan dengan
+        scope decisions:approve, tombol opsi ada di daftar
+        keputusan menunggu.</p>
+      <textarea id="hub-pesan" rows="2"
+        placeholder="Pesan ke ruangan tim sebagai shell"></textarea>
+      <div class="baris-realtime">
+        <button class="btn-primer" type="button" id="btn-hub-kirim"
+          style="margin-top:0">Kirim pesan</button>
+        <button class="btn-sekunder" type="button" id="btn-hub-notif">
+          Cek notifikasi</button>
+      </div>
+      <p id="hub-rincian" style="color:var(--redup);font-size:12.5px">
+        Belum ada aksi hub dari shell.</p>
+    </div>
+    <div style="margin-top:22px">
       <h2 class="label">Real-time ke Noir</h2>
       <p style="color:var(--teks2);font-size:13px">
         Stream layar dan suara satu arah ke Noir, Noir menarasikan
@@ -566,7 +584,9 @@ async function muatHub(){
     if (hub.keputusan_menunggu?.length){
       daftar.innerHTML = hub.keputusan_menunggu.map(d =>
         `<li><div class="utama">${lolos(d.judul)}</div>
-         <div class="rincian">Keputusan terbuka di hub</div></li>`).join("");
+         <div class="rincian">Keputusan terbuka di hub</div>
+         <div class="baris-realtime">${(d.opsi?.length ? d.opsi : ["Approve","Reject"]).map(o =>
+           `<button class="btn-sekunder" type="button" data-keputusan="${lolos(String(d.id ?? ""))}" data-opsi="${lolos(o)}">${lolos(o)}</button>`).join("")}</div></li>`).join("");
       $("#label-keputusan")?.remove();
     }else{
       daftar.innerHTML =
@@ -1085,6 +1105,43 @@ fetch("/realtime/status").then(r => r.json()).then(st => {
       "Penerima terkonfigurasi, tetapi izin realtime.env bukan 600. Perbaiki izinnya.";
 }).catch(()=>{});
 
+/* Koneksi Ruang Noir full: aksi tulis lewat server lokal, token
+   hub tidak pernah sampai ke halaman. Kirim pesan konfirmasi dulu. */
+async function hubApi(jalur, isi){
+  const r = await fetch(jalur, {method:"POST",
+    headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+    body:JSON.stringify(isi || {})});
+  return r.json().catch(() => ({ok:false, alasan:"jawaban tidak terbaca"}));
+}
+$("#btn-hub-kirim").addEventListener("click", async () => {
+  const teks = $("#hub-pesan").value.trim();
+  if (!teks){ toast("Tulis pesan dulu."); return; }
+  if (!confirm("Kirim pesan ini ke ruangan tim sebagai shell?")) return;
+  const hasil = await hubApi("/hub/pesan",
+    {ruangan:"tim", teks, konfirmasi:true});
+  $("#hub-rincian").textContent = hasil.ok
+    ? "Pesan terkirim ke hub." : "Gagal: " + (hasil.alasan || "tidak diketahui");
+  if (hasil.ok) $("#hub-pesan").value = "";
+});
+document.addEventListener("click", async e => {
+  const tombol = e.target.closest("[data-keputusan]");
+  if (!tombol) return;
+  const id = tombol.dataset.keputusan, opsi = tombol.dataset.opsi;
+  if (!id){ toast("Keputusan ini tidak punya id dari hub."); return; }
+  if (!confirm(`Putuskan keputusan ${id} dengan opsi "${opsi}"?`)) return;
+  tombol.disabled = true;
+  const hasil = await hubApi("/hub/keputusan",
+    {id, pilihan:opsi, konfirmasi:true});
+  toast(hasil.ok ? `Keputusan ${id}: ${opsi} terkirim ke hub.`
+                 : "Gagal: " + (hasil.alasan || "hub menolak"));
+  if (typeof muatHub === "function") muatHub();
+});
+$("#btn-hub-notif").addEventListener("click", async () => {
+  const hasil = await hubApi("/hub/notifikasi", {sejak_id:0});
+  $("#hub-rincian").textContent = hasil.ok
+    ? "Notifikasi hub terbaca." : "Gagal: " + (hasil.alasan || "tidak diketahui");
+});
+
 /* Keluar bersih: server mematikan browser dan dirinya */
 async function keluarShell(){
   if (RT.state !== "berhenti") await rtBerhenti("Shell ditutup, stream berhenti.");
@@ -1100,7 +1157,11 @@ $("#btn-keluar").addEventListener("click", keluarShell);
 /* Pintasan di dalam shell */
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && permukaanAktif !== "desktop"){ tutupSemua(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){
+  if (e.metaKey && (e.code === "Space" || e.key === " ")){
+    /* Windows+Space (Super+Space) atas permintaan Sofyan, bukan
+       Ctrl+K lagi. Di KDE Wayland KWin bisa menangkap Super
+       sebelum halaman, jadi pintasan global KDE menjalankan
+       buka-shell.sh yang membuka shell langsung ke launcher. */
     e.preventDefault(); bukaPermukaan("launcher"); }
   else if (e.altKey && e.key.toLowerCase() === "n"){
     e.preventDefault(); bukaPermukaan("noir"); }

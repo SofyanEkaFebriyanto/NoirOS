@@ -22,7 +22,7 @@ Chrome mode app, atau Firefox kiosk), profil browser terpisah di
 `~/.cache/noiros-prototype/`. Keluar lewat tombol Keluar di top bar
 atau Ctrl+Q. Browser dan server lokal mati total.
 
-Pintasan di dalam shell: Ctrl+K launcher, Alt+N panel Noir, Esc
+Pintasan di dalam shell: Windows+Space (Super+Space) launcher, Alt+N panel Noir, Esc
 menutup permukaan, panah dan Enter di launcher. Pintasan global
 sistem: ikat tombol pilihan di Pengaturan KDE ke `buka-shell.sh`
 (script itu tidak membuka dobel bila shell sudah jalan).
