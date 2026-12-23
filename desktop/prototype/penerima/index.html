@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoirOS real-time, penerima Noir</title>
+<style>
+:root{
+  --latar:#07080c; --jendela:#101218; --naik:#161923; --naik2:#1c202c;
+  --teks:#f4f5f7; --teks2:#a7adbb; --redup:#7c8496;
+  --biru:#5b8cff; --ungu:#8b6cf0; --hijau:#3ecf7a; --merah:#ff6b5e;
+  --garis:rgba(255,255,255,.09); --garis2:rgba(255,255,255,.13);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--latar);color:var(--teks);min-height:100vh;
+  font:14px/1.45 system-ui,"Adwaita Sans","Cantarell","Segoe UI",sans-serif;
+  padding:18px}
+h1{font-size:17px;font-weight:650}
+h1 b{color:var(--ungu)}
+.sub{color:var(--redup);font-size:12.5px;margin:3px 0 16px}
+#layar{width:min(1100px,100%);aspect-ratio:16/9;background:#000;
+  border:1px solid var(--garis2);border-radius:14px;display:block}
+.baris{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.pil{border:1px solid var(--garis2);border-radius:99px;padding:4px 13px;
+  font-weight:600;font-size:13px}
+.pil.melihat{color:var(--hijau);border-color:var(--hijau)}
+.pil.mendengar{color:var(--biru);border-color:var(--biru)}
+.pil.menunggu{color:var(--teks2)}
+.pil.berhenti{color:var(--merah);border-color:var(--merah)}
+button{font:inherit;cursor:pointer;border-radius:10px;padding:9px 18px;
+  background:#fff;color:#0b0c11;font-weight:650;border:0}
+button.sekunder{background:none;color:var(--teks);
+  border:1px solid var(--garis2);font-weight:500}
+button:disabled{opacity:.45;cursor:default}
+#narasi{list-style:none;display:flex;flex-direction:column;gap:8px;
+  width:min(1100px,100%)}
+#narasi li{background:var(--naik);border:1px solid var(--garis);
+  border-radius:11px;padding:10px 13px}
+#narasi .waktu{color:var(--redup);font-size:11.5px;display:block}
+label{color:var(--teks2);font-size:13px}
+input{background:var(--naik);border:1px solid var(--garis2);color:var(--teks);
+  border-radius:9px;padding:8px 11px;font:inherit}
+</style>
+</head>
+<body>
+<h1>Noir<b>OS</b> real-time, penerima Noir</h1>
+<p class="sub">Pipa satu arah R1: layar dan suara dari shell ke Noir.
+Tidak ada klik atau ketik dari sini, itu R2. Token penerima dibaca dari
+fragmen URL atau isian di bawah, tidak disimpan halaman ini.</p>
+
+<div class="baris">
+  <span class="pil menunggu" id="pil-state">Menunggu</span>
+  <span id="rincian-state" style="color:var(--teks2)">Belum tersambung ke sesi stream.</span>
+  <span id="latensi" style="color:var(--redup)"></span>
+</div>
+
+<video id="layar" autoplay playsinline muted></video>
+
+<div class="baris">
+  <label>Token penerima
+    <input id="token" type="password" autocomplete="off" size="28"
+      placeholder="dari realtime.env lokal"></label>
+  <button id="btn-sambung" type="button">Sambung sebagai Noir</button>
+  <button id="btn-berhenti" type="button" class="sekunder" disabled>Berhenti</button>
+  <label><input type="checkbox" id="suara"> Putar suara (mute default, anti echo)</label>
+</div>
+
+<h2 style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--redup);margin-bottom:9px">
+  Narasi live dari peristiwa stream</h2>
+<ul id="narasi"></ul>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+let aktif = false, framePertama = false, audioPertama = false;
+let mediaSource = null, sourceBuffer = null, antre = [], sejak = -1;
+
+/* Token dari fragmen URL (#token=...) tidak dikirim ke server saat
+   halaman dimuat, hanya dipakai sebagai header sesudahnya. */
+const fragmen = new URLSearchParams(location.hash.slice(1));
+if (fragmen.get("token")) $("#token").value = fragmen.get("token");
+
+function token(){ return $("#token").value.trim(); }
+function aturState(state, rincian){
+  const pil = $("#pil-state");
+  pil.className = "pil " + state;
+  pil.textContent = {menunggu:"Menunggu", melihat:"Noir melihat",
+    mendengar:"Noir mendengar", berhenti:"Berhenti"}[state] || state;
+  if (rincian) $("#rincian-state").textContent = rincian;
+}
+async function api(jalur, isi){
+  const r = await fetch(jalur, {method:"POST",
+    headers:{"Content-Type":"application/json",
+             "X-Realtime-Token":token()},
+    body:JSON.stringify(isi || {})});
+  return r.json().catch(() => ({ok:false}));
+}
+function narasikan(teks){
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="waktu">${new Date().toLocaleTimeString("id-ID")}</span>`;
+  li.appendChild(document.createTextNode(teks));
+  $("#narasi").prepend(li);
+  api("/realtime/narasi", {teks}).catch(()=>{});
+}
+
+function siapkanPemutar(mime){
+  const video = $("#layar");
+  mediaSource = new MediaSource();
+  video.src = URL.createObjectURL(mediaSource);
+  video.muted = !$("#suara").checked;
+  return new Promise((selesai, gagal) => {
+    mediaSource.addEventListener("sourceopen", () => {
+      try{
+        sourceBuffer = mediaSource.addSourceBuffer(mime);
+        sourceBuffer.mode = "sequence";
+        sourceBuffer.addEventListener("updateend", prosesAntre);
+        selesai();
+      }catch(e){ gagal(e); }
+    }, {once:true});
+  });
+}
+function prosesAntre(){
+  if (!sourceBuffer || sourceBuffer.updating || !antre.length) return;
+  const chunk = antre.shift();
+  try{ sourceBuffer.appendBuffer(chunk); }
+  catch{ /* chunk rusak dilewati, chunk berikutnya tetap jalan */ }
+}
+function pantauFrame(umurMs){
+  const video = $("#layar");
+  const lapor = () => {
+    if (framePertama) return;
+    framePertama = true;
+    aturState("melihat", "Frame layar pertama tampil di penerima.");
+    $("#latensi").textContent = `umur chunk pertama ${umurMs} ms`;
+    api("/realtime/telemetri", {frame_pertama:true});
+    api("/realtime/sinyal", {tipe:"ack", jenis:"frame-pertama",
+                             umur_ms:umurMs});
+    narasikan("Noir melihat layar shell sekarang.");
+  };
+  if ("requestVideoFrameCallback" in video)
+    video.requestVideoFrameCallback(lapor);
+  video.addEventListener("playing", lapor, {once:true});
+}
+function pantauAudio(){
+  try{
+    const ctx = new AudioContext();
+    const sumber = ctx.createMediaElementSource($("#layar"));
+    const analis = ctx.createAnalyser(); analis.fftSize = 512;
+    sumber.connect(analis); analis.connect(ctx.destination);
+    const data = new Uint8Array(analis.frequencyBinCount);
+    const cek = () => {
+      if (!aktif || audioPertama) return;
+      analis.getByteTimeDomainData(data);
+      const puncak = Math.max(...data.map(v => Math.abs(v - 128)));
+      if (puncak > 4){
+        audioPertama = true;
+        if (!framePertama)
+          aturState("mendengar", "Suara pertama terdengar di penerima.");
+        api("/realtime/telemetri", {audio_pertama:true});
+        api("/realtime/sinyal", {tipe:"ack", jenis:"audio-pertama"});
+        narasikan("Noir mendengar suara dari shell.");
+        return;
+      }
+      setTimeout(cek, 120);
+    };
+    cek();
+  }catch{ /* audio tetap diputar elemen video walau analis gagal */ }
+}
+
+async function sambung(){
+  if (!token()){ aturState("menunggu",
+    "Isi token penerima dulu, dari ~/.config/noiros/realtime.env."); return; }
+  aktif = true; framePertama = false; audioPertama = false; sejak = -1;
+  antre = []; sourceBuffer = null; mediaSource = null;
+  $("#btn-sambung").disabled = true; $("#btn-berhenti").disabled = false;
+  aturState("menunggu",
+    "Menunggu chunk dari shell. Mulai stream dari panel Noir di shell.");
+  let pemutarSiap = false;
+  while (aktif){
+    let r;
+    try{
+      r = await fetch(`/realtime/chunk?sejak=${sejak}`,
+        {headers:{"X-Realtime-Token":token()}});
+    }catch{
+      await new Promise(res => setTimeout(res, 800));
+      continue;
+    }
+    if (r.status === 403){
+      aturState("menunggu",
+        "Token penerima ditolak server lokal. Periksa realtime.env.");
+      await new Promise(res => setTimeout(res, 1500));
+      continue;
+    }
+    const state = r.headers.get("X-Rt-State");
+    const seq = r.headers.get("X-Rt-Seq");
+    if (seq === null){
+      /* Penerima yang sambung sebelum sesi mulai menunggu sesi
+         berikutnya, tidak berhenti sendiri. Sesi yang berhenti
+         dari shell mengembalikan penerima ke menunggu, siap run
+         berikutnya tanpa sambung ulang. Hanya tombol Berhenti
+         penerima yang memutus sambungan ini. */
+      if (pemutarSiap){
+        pemutarSiap = false;
+        framePertama = false; audioPertama = false; sejak = -1;
+        antre = []; sourceBuffer = null; mediaSource = null;
+        const video = $("#layar");
+        video.pause(); video.removeAttribute("src"); video.load();
+        aturState("menunggu",
+          "Stream berhenti dari shell. Menunggu sesi berikutnya.");
+        narasikan("Stream berhenti dari shell, penerima menunggu sesi berikutnya.");
+      }
+      await new Promise(res => setTimeout(res, 500));
+      continue;
+    }
+    sejak = Number(seq);
+    const t0 = Number(r.headers.get("X-Rt-T0") || 0);
+    const umurMs = t0 ? Math.max(0, Date.now() - t0) : 0;
+    const data = await r.arrayBuffer();
+    if (!pemutarSiap){
+      const mime = r.headers.get("Content-Type") || "video/webm";
+      try{ await siapkanPemutar(mime); }
+      catch{
+        berhentiLokal("Browser penerima tidak mendukung format stream " + mime + ".");
+        return;
+      }
+      pemutarSiap = true;
+      narasikan("Sesi stream mulai, chunk pertama sampai di Noir.");
+      pantauFrame(umurMs);
+      pantauAudio();
+      $("#layar").play().catch(()=>{});
+    }
+    antre.push(data);
+    prosesAntre();
+    /* Jaga pemutar dekat tepi live: bila tertinggal lebih dari
+       1,5 detik, lompat ke dekat akhir buffer. */
+    const video = $("#layar");
+    if (video.buffered.length){
+      const akhir = video.buffered.end(video.buffered.length - 1);
+      if (akhir - video.currentTime > 1.5)
+        video.currentTime = Math.max(0, akhir - 0.3);
+    }
+  }
+}
+
+function berhentiLokal(alasan){
+  aktif = false;
+  const video = $("#layar");
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  $("#btn-sambung").disabled = false; $("#btn-berhenti").disabled = true;
+  aturState("berhenti", alasan);
+  narasikan(alasan);
+}
+
+$("#btn-sambung").addEventListener("click", sambung);
+$("#btn-berhenti").addEventListener("click", async () => {
+  await api("/realtime/sinyal", {tipe:"berhenti"}).catch(()=>{});
+  berhentiLokal("Stream dihentikan dari penerima Noir.");
+});
+$("#suara").addEventListener("change", e => {
+  $("#layar").muted = !e.target.checked;
+});
+</script>
+</body>
+</html>

@@ -38,7 +38,7 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{
 
 /* Top bar */
 #topbar{
-  position:fixed;top:0;left:0;right:0;height:42px;z-index:40;
+  position:fixed;top:0;left:0;right:0;height:42px;z-index:70;
   display:flex;align-items:center;gap:16px;padding:0 14px;
   background:var(--bar);border-bottom:1px solid var(--garis);
 }
@@ -53,6 +53,30 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{
   color:var(--teks2);border:1px solid var(--garis2);border-radius:8px;
   padding:4px 12px;font-size:13px}
 #btn-keluar:hover{color:var(--teks);border-color:var(--merah)}
+/* Indikator real-time R1: selalu terlihat saat Noir melihat atau
+   mendengar, klik untuk berhenti. Sembunyi total saat stream mati. */
+#status-realtime{
+  display:none;align-items:center;gap:7px;border:1px solid var(--ungu);
+  color:var(--teks);border-radius:99px;padding:3px 12px;font-size:12.5px;
+  font-weight:600}
+#status-realtime.tampil{display:inline-flex}
+#status-realtime .titik{width:8px;height:8px;border-radius:50%;
+  background:var(--ungu);margin:0}
+#status-realtime.melihat .titik{background:var(--hijau)}
+#status-realtime.mendengar .titik{background:var(--biru)}
+/* Pill real-time mengambil ruang top bar, jam tengah mengalah
+   supaya tidak ada teks bertumpuk saat stream jalan. */
+body.rt-aktif #jam-tengah{display:none}
+.pil-realtime{border:1px solid var(--garis2);border-radius:99px;
+  padding:3px 12px;font-weight:600;font-size:12.5px;color:var(--teks2)}
+.pil-realtime.melihat{color:var(--hijau);border-color:var(--hijau)}
+.pil-realtime.mendengar{color:var(--biru);border-color:var(--biru)}
+.pil-realtime.berhenti{color:var(--merah);border-color:var(--merah)}
+.baris-realtime{display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  margin-top:10px}
+.pilihan-realtime{display:flex;gap:16px;margin-top:10px;color:var(--teks2);
+  font-size:13px}
+#realtime-latensi{color:var(--redup);font-size:12.5px;margin-top:9px}
 
 /* Jendela Ruang Noir */
 #jendela{
@@ -278,6 +302,10 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
     <span id="status-wifi">Wi-Fi <span class="contoh">contoh</span></span>
     <span id="status-baterai">Baterai <span class="contoh">contoh</span></span>
     <span id="status-profil">Seimbang</span>
+    <button id="status-realtime" type="button"
+      aria-label="Stream real-time berjalan, klik untuk berhenti">
+      <span class="titik"></span><span id="status-realtime-teks">Menunggu Noir</span>
+      <span style="color:var(--redup);font-weight:500">Berhenti</span></button>
     <span id="status-noir"><span class="titik" style="background:var(--redup)"></span>Noir belum tersambung</span>
     <button id="btn-keluar" type="button">Keluar</button>
   </div>
@@ -401,6 +429,30 @@ body.hemat *,body.hemat *::before,body.hemat *::after{
       placeholder="Tulis catatan, tersimpan lokal di perangkat ini"></textarea>
     <button class="btn-primer" type="button" id="btn-capture">Simpan lokal</button>
     <ul id="daftar-capture" aria-label="Catatan tersimpan"></ul>
+    <div style="margin-top:22px">
+      <h2 class="label">Real-time ke Noir</h2>
+      <p style="color:var(--teks2);font-size:13px">
+        Stream layar dan suara satu arah ke Noir, Noir menarasikan
+        live. Belum ada klik atau ketik dari Noir, itu tahap
+        berikutnya. Layar dipilih lewat pemilih layar sistem.</p>
+      <div class="baris-realtime">
+        <span class="pil-realtime" id="pil-realtime">Menunggu</span>
+        <span id="realtime-rincian" style="color:var(--teks2);font-size:13px">
+          Stream mati.</span>
+      </div>
+      <div class="pilihan-realtime">
+        <label><input type="checkbox" id="rt-layar" checked> Layar</label>
+        <label><input type="checkbox" id="rt-mikrofon" checked> Mikrofon</label>
+      </div>
+      <div class="baris-realtime">
+        <button class="btn-primer" type="button" id="btn-rt-mulai"
+          style="margin-top:0">Mulai stream</button>
+        <button class="btn-sekunder" type="button" id="btn-rt-berhenti"
+          disabled style="opacity:.45">Berhenti</button>
+      </div>
+      <p id="realtime-latensi">Latensi belum diukur. Target respons
+        pertama di bawah 1 detik, dicatat apa adanya.</p>
+    </div>
     <div style="margin-top:20px">
       <h2 class="label">Dari HP <span class="contoh">contoh</span></h2>
       <ul class="daftar">
@@ -864,8 +916,178 @@ $("#launcher-input").addEventListener("keydown", e => {
   else if (e.key === "Enter"){ e.preventDefault(); jalankanLauncher(pilihanLauncher); }
 });
 
+
+/* Real-time R1: stream layar dan suara satu arah ke Noir sebagai
+   chunk MediaRecorder WebM 250 ms lewat server lokal. Tangkapan
+   layar lewat getDisplayMedia, di Fedora KDE Wayland itu portal
+   ScreenCast PipeWire dengan pemilih layar sistem sebagai gerbang
+   persetujuan. Ack penerima balik lewat mailbox sinyal, tidak ada
+   perintah klik atau ketik, itu R2. Saat mati tidak ada perekam
+   dan tidak ada polling, jadi idle shell tidak membengkak. */
+const RT = {recorder:null, stream:null, mulai:0, responsPertama:null,
+            state:"berhenti", generasi:0, seq:0};
+async function rtApi(jalur, isi){
+  const r = await fetch(jalur, {method:"POST",
+    headers:{"Content-Type":"application/json","X-Noir-Token":TOKEN},
+    body:JSON.stringify(isi || {})});
+  return r.json().catch(() => ({ok:false}));
+}
+function rtAturState(state, rincian){
+  RT.state = state;
+  const label = {menunggu:"Menunggu", melihat:"Noir melihat",
+    mendengar:"Noir mendengar", berhenti:"Berhenti"}[state] || state;
+  const pil = $("#pil-realtime");
+  pil.className = "pil-realtime " + state;
+  pil.textContent = label;
+  if (rincian) $("#realtime-rincian").textContent = rincian;
+  document.body.classList.toggle("rt-aktif", state !== "berhenti");
+  const atas = $("#status-realtime");
+  atas.className = state === "berhenti" ? "" : "tampil " + state;
+  $("#status-realtime-teks").textContent =
+    state === "menunggu" ? "Menunggu Noir" : label;
+  $("#btn-rt-mulai").disabled = state !== "berhenti";
+  $("#btn-rt-mulai").style.opacity = state !== "berhenti" ? ".45" : "";
+  $("#btn-rt-berhenti").disabled = state === "berhenti";
+  $("#btn-rt-berhenti").style.opacity = state === "berhenti" ? ".45" : "";
+}
+function rtLatensi(teks){ $("#realtime-latensi").textContent = teks; }
+function rtMime(layar){
+  const kandidat = layar
+    ? ["video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus",
+       "video/webm"]
+    : ["audio/webm;codecs=opus", "audio/webm"];
+  return kandidat.find(m => MediaRecorder.isTypeSupported(m)) || "";
+}
+
+async function rtMulai(){
+  const layar = $("#rt-layar").checked, mikrofon = $("#rt-mikrofon").checked;
+  if (!layar && !mikrofon){
+    toast("Pilih layar atau mikrofon dulu sebelum mulai stream."); return;
+  }
+  const mime = rtMime(layar);
+  if (!mime){
+    toast("Browser ini tidak mendukung perekaman WebM. Stream tidak mulai.");
+    return;
+  }
+  RT.mulai = performance.now(); RT.responsPertama = null; RT.seq = 0;
+  rtAturState("menunggu", layar
+    ? "Pilih layar di pemilih layar sistem, lalu menunggu Noir."
+    : "Menyiapkan suara, lalu menunggu Noir.");
+  try{
+    const tracks = [];
+    if (layar){
+      const tangkapan = await navigator.mediaDevices.getDisplayMedia({
+        video:{frameRate:{ideal:15, max:24},
+               width:{max:1280}, height:{max:720}},
+        audio:true});
+      tracks.push(...tangkapan.getTracks());
+    }
+    if (mikrofon){
+      try{
+        const mic = await navigator.mediaDevices.getUserMedia({
+          audio:{echoCancellation:true, noiseSuppression:true}});
+        tracks.push(...mic.getTracks());
+      }catch{
+        toast("Mikrofon tidak diizinkan atau tidak ada. Stream lanjut tanpa mikrofon.");
+      }
+    }
+    /* Suara sistem dan mikrofon bisa mengembalikan track yang sama
+       di sebagian perangkat, dedupe sebelum merekam. */
+    const unik = [...new Map(tracks.map(t => [t.id, t])).values()];
+    if (!unik.length) throw new Error("tidak ada sumber layar atau suara");
+    const sesi = await rtApi("/realtime/mulai", {layar, mikrofon, mime});
+    if (!sesi.ok) throw new Error(sesi.alasan || "sesi ditolak server lokal");
+    RT.stream = new MediaStream(unik);
+    unik.forEach(t => t.addEventListener("ended", () =>
+      rtBerhenti("Berbagi layar dihentikan dari sistem.")));
+    RT.recorder = new MediaRecorder(RT.stream, {
+      mimeType:mime,
+      videoBitsPerSecond:1200000, audioBitsPerSecond:32000});
+    RT.recorder.ondataavailable = async e => {
+      if (!e.data.size || RT.state === "berhenti") return;
+      const seq = RT.seq++, t0 = Date.now(), kirim = performance.now();
+      try{
+        await fetch("/realtime/chunk", {method:"POST",
+          headers:{"Content-Type":mime, "X-Noir-Token":TOKEN,
+                   "X-Rt-Seq":String(seq), "X-Rt-T0":String(t0)},
+          body:e.data});
+        if (seq > 0 && seq % 8 === 0){
+          const rtt = Math.round(performance.now() - kirim);
+          rtApi("/realtime/telemetri", {rtt_ms:rtt}).catch(()=>{});
+          if (RT.responsPertama !== null)
+            rtLatensi(`Respons pertama ${RT.responsPertama} ms dari mulai, ` +
+              `kirim chunk terakhir ${rtt} ms, ${seq + 1} chunk terkirim.`);
+        }
+      }catch{ /* chunk hilang tidak menjatuhkan stream, ack berhenti yang menentukan */ }
+    };
+    RT.recorder.start(250);
+    rtAturState("menunggu", "Stream terkirim, menunggu penerima Noir melihat atau mendengar.");
+    rtAmbilSinyal(++RT.generasi);
+  }catch(e){
+    await rtApi("/realtime/berhenti", {}).catch(()=>{});
+    rtBersihkan();
+    rtAturState("berhenti", "Stream tidak mulai.");
+    toast("Stream tidak mulai: " + (e?.message || e) +
+      ". Tidak ada yang terkirim ke Noir.");
+  }
+}
+async function rtAmbilSinyal(generasi){
+  while (generasi === RT.generasi && RT.state !== "berhenti"){
+    const hasil = await rtApi("/realtime/ambil", {}).catch(() => null);
+    if (!hasil?.ok){
+      await new Promise(r => setTimeout(r, 800));
+      continue;
+    }
+    for (const pesan of hasil.pesan || []){
+      if (pesan.tipe === "ack" && pesan.jenis === "frame-pertama"){
+        RT.responsPertama = Math.round(performance.now() - RT.mulai);
+        rtAturState("melihat", "Noir melihat layar ini sekarang.");
+        rtLatensi(`Respons pertama ${RT.responsPertama} ms dari mulai ` +
+          `(target di bawah 1000 ms), umur chunk di penerima ` +
+          `${pesan.umur_ms ?? "?"} ms.`);
+      }else if (pesan.tipe === "ack" && pesan.jenis === "audio-pertama"
+                && RT.state === "menunggu"){
+        RT.responsPertama = Math.round(performance.now() - RT.mulai);
+        rtAturState("mendengar", "Noir mendengar suara sekarang.");
+        rtLatensi(`Respons pertama ${RT.responsPertama} ms dari mulai ` +
+          `(target di bawah 1000 ms).`);
+      }else if (pesan.tipe === "berhenti"){
+        rtBerhenti("Stream dihentikan dari penerima Noir.");
+      }
+    }
+  }
+}
+function rtBersihkan(){
+  RT.generasi++;
+  if (RT.recorder && RT.recorder.state !== "inactive")
+    try{ RT.recorder.stop(); }catch{}
+  if (RT.stream) RT.stream.getTracks().forEach(t => t.stop());
+  RT.recorder = RT.stream = null;
+}
+async function rtBerhenti(alasan){
+  if (RT.state === "berhenti" && !RT.recorder) return;
+  rtBersihkan();
+  rtAturState("berhenti", alasan || "Stream berhenti.");
+  await rtApi("/realtime/berhenti", {}).catch(()=>{});
+  toast(alasan || "Stream ke Noir berhenti. Layar dan suara tidak lagi terkirim.");
+}
+$("#btn-rt-mulai").addEventListener("click", rtMulai);
+$("#btn-rt-berhenti").addEventListener("click", () => rtBerhenti());
+$("#status-realtime").addEventListener("click", () => rtBerhenti());
+rtAturState("berhenti", "Stream mati.");
+fetch("/realtime/status").then(r => r.json()).then(st => {
+  if (!st.penerima_terkonfigurasi)
+    $("#realtime-rincian").textContent =
+      "Penerima Noir belum diatur. Isi REALTIME_TOKEN di " +
+      "~/.config/noiros/realtime.env izin 600, lalu buka halaman penerima.";
+  else if (st.izin_config_aman === false)
+    $("#realtime-rincian").textContent =
+      "Penerima terkonfigurasi, tetapi izin realtime.env bukan 600. Perbaiki izinnya.";
+}).catch(()=>{});
+
 /* Keluar bersih: server mematikan browser dan dirinya */
 async function keluarShell(){
+  if (RT.state !== "berhenti") await rtBerhenti("Shell ditutup, stream berhenti.");
   toast("Menutup shell. Fedora kembali seperti semula.");
   try{
     await fetch("/keluar", {method:"POST",

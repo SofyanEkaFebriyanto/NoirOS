@@ -94,34 +94,15 @@ autostart saat login asli, turun Hemat otomatis dari baterai asli,
 dan angka Tauri. Semua menunggu uji di N100, autostart permanen dan
 push repo tetap approve eksplisit Sofyan terpisah.
 
-## Uji N100 Tahap B, 23 Desember 2026 malam
+## R1 real-time teruji N100, 24 Desember 2026 dini hari
 
-Diuji Noir di laptop Intel N100 Sofyan, Fedora KDE Wayland, shell
-Chrome app mode, hub Ruang Noir tersambung dengan token khusus shell.
-
-- Ukur pertama, baru boot: PSS 448,5 MB, CPU idle 6,58 persen.
-- Ukur kedua, tenang: PSS 454,1 MB (target di bawah 350, belum
-  lolos, naik dari Tahap A 280,2 MB), CPU idle 0,00 persen (lolos),
-  launcher 13 ms (lolos target 150).
-- Rincian per proses sesi berikutnya, total sekitar 331 MB PSS:
-  server Python 16,6 MB, Chrome utama 153,6 MB, GPU 54,9 MB, dua
-  renderer 32,3 dan 12,3 MB, network utility 27,0 MB, zygote total
-  26,7 MB, storage utility 7,1 MB. Kondisi ukur antar sesi belum
-  setara, pohon Chrome tersangka utama, bukan kode shell.
-- Bukti visual: desktop/screenshots/tahap-b-hub-n100.png, badge HUB
-  TERSAMBUNG, keputusan menunggu isi keputusan asli hub, baterai dan
-  Wi-Fi asli terbaca.
-- Belum teruji: autostart login permanen, turun Hemat baterai asli,
-  angka Tauri.
-
-## Protokol ukur median, 23 Desember 2026 22.02-22.04 WIB
-
-Shell hidup, hub tersambung, idle 5 menit tanpa disentuh, ukur tiga
-kali selang 60 detik di N100.
-
-- Ukur 1: PSS 323,8 MB, CPU idle 0,60 persen.
-- Ukur 2: PSS 323,9 MB, CPU idle 0,00 persen.
-- Ukur 3: PSS 326,4 MB, CPU idle 0,20 persen.
-- Median PSS 323,9 MB, di bawah target 350. Lonjakan 454,1 MB sesi
-  sebelumnya adalah varians sesi dan waktu ukur. Margin median
-  26,1 MB, tetap pantau.
+Portal ScreenCast KDE dan mikrofon asli jalan. Run urutan benar
+pertama respons 520 ms. Dua temuan uji asli: echo feedback penerima
+di perangkat sama, dan penerima yang sambung sebelum sesi berhenti
+sendiri di bawah 10 detik. Keduanya diperbaiki, mute default dan
+long-poll menunggu sesi. Uji median revisi tiga run tanpa sambung
+ulang: 489, 344, 354 ms. Median 354 ms, di bawah target 1 detik.
+PSS shell stream mati 357,7 MB, stream jalan 394,1 MB, profil
+browser baru belum sebanding median Tahap B 323,9 MB. Shortcut
+launcher diganti atas permintaan Sofyan: Windows+Space, bukan
+Ctrl+K, diterapkan build berikutnya.

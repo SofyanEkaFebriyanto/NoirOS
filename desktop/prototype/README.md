@@ -95,6 +95,16 @@ KEPUTUSAN-TEKNOLOGI.md. Rekomendasi: tetap Chrome app mode, Tauri
 hanya bila pengukuran N100 hemat PSS sekurang kurangnya 80 MB.
 Cek kesiapan Tauri tanpa memasang apa pun: `./tauri-ukur/cek-tauri.sh`.
 
+## Real-time R1 ke Noir
+
+Stream layar dan suara satu arah dari panel Noir ke penerima Noir,
+indikator melihat, mendengar, menunggu, berhenti dari ack penerima,
+tombol berhenti di panel dan top bar, catatan sesi lokal, latensi
+respons pertama terukur. Token penerima dari
+~/.config/noiros/realtime.env izin 600 di luar repo. Arsitektur,
+cara jalan di N100, dan batasnya di REALTIME-R1.md. Belum ada klik
+atau ketik dari Noir, itu R2.
+
 ## Warna
 
 Token V2 apa adanya. Titik warna agent adalah identitas tim,
@@ -106,6 +116,7 @@ memutuskan pemetaan ulang. Tanpa emas di mana pun.
 ```sh
 python3 tests/test_shell.py     # butuh Playwright, 22 cek Tahap A
 python3 tests/test_tahap_b.py   # 34 cek Tahap B
+python3 tests/test_realtime_r1.py  # 32 cek R1, mock lokal
 ```
 
 Tes Tahap B memakai mock hub lokal, perintah sistem palsu di PATH,

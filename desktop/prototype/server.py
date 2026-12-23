@@ -34,8 +34,11 @@ TOKEN = secrets.token_hex(16)
 sys.path.insert(0, str(ROOT))
 import daya  # noqa: E402
 from hub_client import HubClient  # noqa: E402
+from realtime import Realtime  # noqa: E402
 
 HUB = HubClient()
+REALTIME = Realtime()
+PENERIMA = ROOT / "penerima" / "index.html"
 
 # Whitelist aplikasi asli. Nilai: daftar kandidat perintah, yang pertama
 # ditemukan di PATH yang dipakai. Tanpa shell=True, argumen tetap.
@@ -84,7 +87,7 @@ def baca_wifi():
 
 
 class Penangan(BaseHTTPRequestHandler):
-    server_version = "NoirOSShell/0.2"
+    server_version = "NoirOSShell/0.3"
 
     def log_message(self, *args):  # diam, shell bukan layanan publik
         pass
@@ -121,12 +124,99 @@ class Penangan(BaseHTTPRequestHandler):
             })
         elif self.path == "/hub":
             self.kirim_json(200, HUB.status())
+        elif self.path == "/penerima":
+            # Halaman penerima Noir. Token penerima tidak ada di
+            # halaman ini, penerima membawanya sendiri.
+            isi = PENERIMA.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(isi)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(isi)
+        elif self.path.startswith("/realtime/sinyal"):
+            if not REALTIME.token_penerima_ok(
+                    self.headers.get("X-Realtime-Token", "")):
+                self.kirim_json(403, {"ok": False,
+                                      "alasan": "token penerima tidak cocok"})
+            else:
+                self.kirim_json(200, REALTIME.ambil_sinyal("penerima", tunggu=15))
+        elif self.path == "/realtime/status":
+            self.kirim_json(200, REALTIME.status())
+        elif self.path.startswith("/realtime/chunk"):
+            if not REALTIME.token_penerima_ok(
+                    self.headers.get("X-Realtime-Token", "")):
+                self.kirim_json(403, {"ok": False,
+                                      "alasan": "token penerima tidak cocok"})
+                return
+            sejak = -1
+            if "sejak=" in self.path:
+                try:
+                    sejak = int(self.path.split("sejak=", 1)[1].split("&")[0])
+                except ValueError:
+                    sejak = -1
+            meta, data = REALTIME.ambil_chunk(sejak, tunggu=15)
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             meta.get("mime") or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Rt-State", meta.get("state", "berhenti"))
+            if "seq" in meta:
+                self.send_header("X-Rt-Seq", str(meta["seq"]))
+                self.send_header("X-Rt-T0", str(meta["t0"]))
+            self.end_headers()
+            if data:
+                self.wfile.write(data)
         else:
             self.kirim_json(404, {"ok": False, "alasan": "tidak ditemukan"})
 
     def do_POST(self):
+        # Endpoint penerima Noir memakai token realtime.env, bukan
+        # token shell. Token tidak pernah sampai ke halaman shell.
+        if self.path in ("/realtime/narasi",) or (
+                self.path == "/realtime/sinyal"
+                and self.headers.get("X-Realtime-Token")):
+            if not REALTIME.token_penerima_ok(
+                    self.headers.get("X-Realtime-Token", "")):
+                self.kirim_json(403, {"ok": False,
+                                      "alasan": "token penerima tidak cocok"})
+                return
+            panjang = int(self.headers.get("Content-Length", 0))
+            try:
+                data = json.loads(self.rfile.read(panjang) or b"{}")
+            except json.JSONDecodeError:
+                data = {}
+            if self.path == "/realtime/narasi":
+                self.kirim_json(200, REALTIME.narasi(data.get("teks", "")))
+            else:
+                self.kirim_json(200, REALTIME.kirim_sinyal("penerima", data))
+            return
+        if self.path == "/realtime/telemetri" and \
+                self.headers.get("X-Realtime-Token"):
+            if not REALTIME.token_penerima_ok(
+                    self.headers.get("X-Realtime-Token", "")):
+                self.kirim_json(403, {"ok": False,
+                                      "alasan": "token penerima tidak cocok"})
+                return
+            panjang = int(self.headers.get("Content-Length", 0))
+            try:
+                data = json.loads(self.rfile.read(panjang) or b"{}")
+            except json.JSONDecodeError:
+                data = {}
+            self.kirim_json(200, REALTIME.telemetri(data))
+            return
         if not self.token_ok():
             self.kirim_json(403, {"ok": False, "alasan": "token tidak cocok"})
+            return
+        if self.path == "/realtime/chunk":
+            panjang = int(self.headers.get("Content-Length", 0))
+            data_chunk = self.rfile.read(panjang)
+            try:
+                seq = int(self.headers.get("X-Rt-Seq", "-1"))
+                t0 = int(self.headers.get("X-Rt-T0", "0"))
+            except ValueError:
+                seq, t0 = -1, 0
+            self.kirim_json(200, REALTIME.terima_chunk(seq, t0, data_chunk))
             return
         panjang = int(self.headers.get("Content-Length", 0))
         try:
@@ -145,6 +235,19 @@ class Penangan(BaseHTTPRequestHandler):
             with open(CACHE / "ukur.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"waktu": time.time(), **data}) + "\n")
             self.kirim_json(200, {"ok": True})
+        elif self.path == "/realtime/mulai":
+            self.kirim_json(200, REALTIME.mulai(
+                layar=data.get("layar", True),
+                mikrofon=data.get("mikrofon", True),
+                mime=str(data.get("mime", "video/webm"))[:80]))
+        elif self.path == "/realtime/berhenti":
+            self.kirim_json(200, REALTIME.berhenti(oleh="pengirim"))
+        elif self.path == "/realtime/sinyal":
+            self.kirim_json(200, REALTIME.kirim_sinyal("pengirim", data))
+        elif self.path == "/realtime/ambil":
+            self.kirim_json(200, REALTIME.ambil_sinyal("pengirim", tunggu=15))
+        elif self.path == "/realtime/telemetri":
+            self.kirim_json(200, REALTIME.telemetri(data))
         elif self.path == "/keluar":
             self.kirim_json(200, {"ok": True})
             threading.Thread(target=self.server.matikan, daemon=True).start()
