@@ -63,3 +63,15 @@ pengawasan, dan model lokal penuh.
   cepat ke pengguna, bukan pengganti hub.
 - Noir Assistant di OPPO A31 mendapat jalur yang sama setelah desktop
   membuktikan angkanya.
+
+## Urutan prioritas, keputusan Sofyan 23 Desember 2026 malam
+
+Sofyan, kata persisnya: "intinya utamain koneksi ruang noir sama
+skydive ala ala dulu aja, abis itu kita langsung build NoirOS v0.1.0"
+
+1. Koneksi Ruang Noir beres dulu. Status: hub tersambung dari shell
+   Tahap B dengan token khusus shell, keputusan asli terbaca.
+2. Real-time ala Skydive, tahapan R1 sampai R4 di atas.
+3. Sesudah dua itu, langsung build NoirOS v0.1.0. Versi pertama yang
+   utuh: shell harian, hub tersambung, real-time jalan, terukur di
+   N100. Bukan mockup, bukan prototype sekali jalan.
