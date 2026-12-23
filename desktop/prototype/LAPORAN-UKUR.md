@@ -94,9 +94,9 @@ autostart saat login asli, turun Hemat otomatis dari baterai asli,
 dan angka Tauri. Semua menunggu uji di N100, autostart permanen dan
 push repo tetap approve eksplisit Sofyan terpisah.
 
-## Ruang Noir full teruji N100, 24 Desember 2026
+## NoirOS v0.1.0 teruji N100, 24 Desember 2026
 
-Windows+Space membuka launcher, kirim pesan hub lolos, approve
-keputusan test id 1 resolved chosen Approve chosen_by shell.
-Scope approve yang dicek hub decisions:approve. Real-time jalan
-lagi sesudah penerima dibuka ke port shell aktif, RTT 5-38 ms.
+Paket utuh jalan: shell harian, Ruang Noir full, real-time R1,
+Windows+Space, Hemat. Stream RTT 6-9 ms. PSS shell 374,8 MB
+saat stream aktif, penerima 335 MB terpisah. Idle bersih median
+323,9 MB dari protokol sebelumnya.
